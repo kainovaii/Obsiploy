@@ -1,0 +1,342 @@
+{% extends "view/layout/front.html" %}
+{% block title %}Apps — Obsidian{% endblock %}
+
+{% block content %}
+<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
+    <div>
+        <h1 class="text-2xl font-bold text-white tracking-tight">Apps</h1>
+        <p class="text-xs text-zinc-600 mt-1">Manage applications, deployments &amp; active containers</p>
+    </div>
+
+    <div class="flex items-center gap-2">
+        <a
+                href="/deployments"
+                class="border border-zinc-800 hover:border-zinc-600 text-zinc-300 text-xs font-bold px-3.5 py-2 transition-colors"
+        >
+            DEPLOYMENTS →
+        </a>
+        <button
+                type="button"
+                id="refresh-apps-btn"
+                class="border border-zinc-800 hover:border-zinc-600 text-zinc-300 text-xs font-bold px-3.5 py-2 transition-colors"
+        >
+            REFRESH
+        </button>
+        <button
+                type="button"
+                id="open-create-btn"
+                class="bg-white hover:bg-zinc-200 text-black text-xs font-bold px-3.5 py-2 transition-colors"
+        >
+            + NEW APP
+        </button>
+    </div>
+</div>
+
+<div id="alert-box" class="hidden flex items-center justify-between gap-3 bg-black border border-red-500/30 px-4 py-3 mb-6 text-xs text-red-400">
+    <span id="alert-text"></span>
+    <button type="button" id="close-alert-btn" class="text-zinc-500 hover:text-white">✕</button>
+</div>
+
+<div id="create-app-panel" class="hidden bg-black border border-zinc-800 p-6 mb-6">
+    <div class="flex items-center justify-between mb-4">
+        <h2 class="text-sm font-bold text-white uppercase tracking-wider">Create App</h2>
+        <button type="button" id="close-create-btn" class="text-xs text-zinc-500 hover:text-white">✕</button>
+    </div>
+
+    <form id="create-app-form" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div>
+            <label class="block text-[11px] text-zinc-400 mb-1">SLUG *</label>
+            <input type="text" name="slug" required placeholder="site" class="input w-full text-xs px-3 py-2 bg-zinc-950 text-white border border-zinc-800" />
+        </div>
+        <div>
+            <label class="block text-[11px] text-zinc-400 mb-1">NAME *</label>
+            <input type="text" name="name" required placeholder="My Site" class="input w-full text-xs px-3 py-2 bg-zinc-950 text-white border border-zinc-800" />
+        </div>
+        <div class="sm:col-span-2">
+            <label class="block text-[11px] text-zinc-400 mb-1">REPO URL *</label>
+            <input type="text" name="repo_url" required placeholder="https://github.com/..." class="input w-full text-xs px-3 py-2 bg-zinc-950 text-white border border-zinc-800" />
+        </div>
+        <div>
+            <label class="block text-[11px] text-zinc-400 mb-1">BRANCH</label>
+            <input type="text" name="branch" value="main" class="input w-full text-xs px-3 py-2 bg-zinc-950 text-white border border-zinc-800" />
+        </div>
+        <div>
+            <label class="block text-[11px] text-zinc-400 mb-1">DOCKERFILE</label>
+            <input type="text" name="dockerfile_path" value="Dockerfile" class="input w-full text-xs px-3 py-2 bg-zinc-950 text-white border border-zinc-800" />
+        </div>
+        <div>
+            <label class="block text-[11px] text-zinc-400 mb-1">CONTEXT</label>
+            <input type="text" name="context_path" value="." class="input w-full text-xs px-3 py-2 bg-zinc-950 text-white border border-zinc-800" />
+        </div>
+        <div>
+            <label class="block text-[11px] text-zinc-400 mb-1">INTERNAL PORT</label>
+            <input type="number" name="internal_port" value="8080" class="input w-full text-xs px-3 py-2 bg-zinc-950 text-white border border-zinc-800" />
+        </div>
+        <div class="sm:col-span-2">
+            <label class="block text-[11px] text-zinc-400 mb-1">SUBDOMAIN</label>
+            <input type="text" name="subdomain" placeholder="auto: <slug>.localhost" class="input w-full text-xs px-3 py-2 bg-zinc-950 text-white border border-zinc-800" />
+        </div>
+        <div class="sm:col-span-2 flex items-end justify-end gap-2">
+            <button type="button" id="cancel-create-btn" class="border border-zinc-800 hover:border-zinc-600 text-zinc-300 text-xs font-bold px-3.5 py-2 transition-colors">
+                CANCEL
+            </button>
+            <button type="submit" id="submit-create-btn" class="bg-white hover:bg-zinc-200 text-black text-xs font-bold px-4 py-2 transition-colors">
+                CREATE
+            </button>
+        </div>
+    </form>
+</div>
+
+<div id="apps-list" class="grid grid-cols-1 gap-px bg-zinc-900 border border-zinc-900">
+    <div class="bg-black px-6 py-8 text-center text-xs text-zinc-600">
+        Loading apps...
+    </div>
+</div>
+
+<script>
+    const appsListEl = document.getElementById('apps-list');
+    const refreshAppsBtn = document.getElementById('refresh-apps-btn');
+    const openCreateBtn = document.getElementById('open-create-btn');
+    const closeCreateBtn = document.getElementById('close-create-btn');
+    const cancelCreateBtn = document.getElementById('cancel-create-btn');
+    const createPanel = document.getElementById('create-app-panel');
+    const createForm = document.getElementById('create-app-form');
+    const submitCreateBtn = document.getElementById('submit-create-btn');
+    const alertBox = document.getElementById('alert-box');
+    const alertText = document.getElementById('alert-text');
+    const closeAlertBtn = document.getElementById('close-alert-btn');
+
+    function showAlert(msg) {
+        alertText.textContent = msg;
+        alertBox.classList.remove('hidden');
+    }
+
+    function hideAlert() {
+        alertBox.classList.add('hidden');
+        alertText.textContent = '';
+    }
+
+    closeAlertBtn.addEventListener('click', hideAlert);
+
+    function toggleCreatePanel(show) {
+        createPanel.classList.toggle('hidden', !show);
+    }
+
+    openCreateBtn.addEventListener('click', () => {
+        hideAlert();
+        toggleCreatePanel(true);
+    });
+    closeCreateBtn.addEventListener('click', () => toggleCreatePanel(false));
+    cancelCreateBtn.addEventListener('click', () => toggleCreatePanel(false));
+
+    function escapeHtml(val) {
+        return String(val ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function renderApps(apps) {
+        if (!Array.isArray(apps) || apps.length === 0) {
+            appsListEl.innerHTML = `
+                <div class="bg-black px-6 py-10 text-center text-xs text-zinc-600">
+                    No apps found.
+                </div>
+            `;
+            return;
+        }
+
+        appsListEl.innerHTML = apps.map((app) => {
+            const slug = String(app.slug ?? '');
+            const name = String(app.name ?? slug);
+            const subdomain = String(app.subdomain ?? '');
+            const containerId = String(app.active_container_id ?? app.activeContainerId ?? '').trim();
+
+            return `
+                <div class="bg-black hover:bg-zinc-950 transition-colors px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div class="min-w-0">
+                        <div class="flex flex-wrap items-center gap-3 mb-1">
+                            <span class="text-sm font-bold text-white">${escapeHtml(name)}</span>
+                            <span class="text-xs text-zinc-500 font-mono">${escapeHtml(slug)}</span>
+                            ${subdomain ? `<span class="text-xs text-zinc-600 font-mono">${escapeHtml(subdomain)}</span>` : ''}
+                        </div>
+                        <div class="text-xs text-zinc-600 font-mono">
+                            container: <span class="text-zinc-400">${escapeHtml(containerId ? containerId.slice(0, 12) : 'none')}</span>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center gap-2 shrink-0">
+                        <a
+                            href="/apps/${encodeURIComponent(slug)}/container"
+                            class="border border-zinc-800 hover:border-zinc-600 text-zinc-300 text-xs font-bold px-3 py-2 transition-colors"
+                        >
+                            CONTAINER
+                        </a>
+                        <button
+                            type="button"
+                            data-deploy-slug="${escapeHtml(slug)}"
+                            class="deploy-btn bg-white hover:bg-zinc-200 text-black text-xs font-bold px-3.5 py-2 transition-colors"
+                        >
+                            DEPLOY
+                        </button>
+                        <button
+                            type="button"
+                            data-delete-slug="${escapeHtml(slug)}"
+                            class="delete-app-btn bg-red-500 hover:bg-red-600 text-black text-xs font-bold px-3 py-2 transition-colors"
+                        >
+                            DELETE
+                        </button>
+                    </div>
+                </div>
+            `;
+        }).join('');
+    }
+
+    createForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        hideAlert();
+
+        const fd = new FormData(createForm);
+        const payload = {
+            slug: String(fd.get('slug') || '').trim(),
+            name: String(fd.get('name') || '').trim(),
+            repo_url: String(fd.get('repo_url') || '').trim(),
+            branch: String(fd.get('branch') || 'main').trim() || 'main',
+            dockerfile_path: String(fd.get('dockerfile_path') || 'Dockerfile').trim() || 'Dockerfile',
+            context_path: String(fd.get('context_path') || '.').trim() || '.',
+            internal_port: Number(fd.get('internal_port') || 8080),
+            subdomain: String(fd.get('subdomain') || '').trim()
+        };
+        if (!payload.subdomain) delete payload.subdomain;
+
+        submitCreateBtn.disabled = true;
+        submitCreateBtn.textContent = 'CREATING...';
+
+        try {
+            const res = await fetch('/api/apps', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json'
+                },
+                body: JSON.stringify(payload)
+            });
+            const raw = await res.text();
+            let parsed = {};
+            try { parsed = raw ? JSON.parse(raw) : {}; } catch {}
+
+            if (!res.ok) {
+                throw new Error(parsed.error || `Create app failed (HTTP ${res.status})`);
+            }
+
+            createForm.reset();
+            toggleCreatePanel(false);
+            await loadApps();
+        } catch (err) {
+            showAlert(err.message);
+        } finally {
+            submitCreateBtn.disabled = false;
+            submitCreateBtn.textContent = 'CREATE';
+        }
+    });
+
+    async function loadApps() {
+        try {
+            const res = await fetch('/api/apps', { cache: 'no-store' });
+            if (!res.ok) {
+                appsListEl.innerHTML = `
+                    <div class="bg-black px-6 py-6 text-xs text-red-400">
+                        Failed to load apps (HTTP ${res.status}).
+                    </div>
+                `;
+                return;
+            }
+            const data = await res.json();
+            const apps = Array.isArray(data.apps) ? data.apps : (Array.isArray(data) ? data : []);
+            renderApps(apps);
+        } catch (err) {
+            appsListEl.innerHTML = `
+                <div class="bg-black px-6 py-6 text-xs text-red-400">
+                    Error loading apps: ${escapeHtml(err.message)}
+                </div>
+            `;
+        }
+    }
+
+    appsListEl.addEventListener('click', async (e) => {
+        const deployBtn = e.target.closest('.deploy-btn');
+        if (deployBtn && !deployBtn.disabled) {
+            const slug = deployBtn.dataset.deploySlug;
+            if (!slug) return;
+
+            hideAlert();
+            const prevText = deployBtn.textContent;
+            deployBtn.disabled = true;
+            deployBtn.textContent = 'QUEUING...';
+
+            try {
+                const res = await fetch(`/api/apps/${encodeURIComponent(slug)}/deploy`, {
+                    method: 'POST',
+                    headers: { 'Accept': 'application/json' }
+                });
+                const raw = await res.text();
+                let parsed = {};
+                try { parsed = raw ? JSON.parse(raw) : {}; } catch {}
+
+                if (!res.ok) {
+                    throw new Error(parsed.error || `Deploy failed (HTTP ${res.status})`);
+                }
+
+                const depId = parsed.deploymentId || parsed.id;
+                if (depId) {
+                    window.location.href = `/deployments/${encodeURIComponent(depId)}`;
+                    return;
+                }
+                await loadApps();
+            } catch (err) {
+                deployBtn.disabled = false;
+                deployBtn.textContent = prevText;
+                showAlert(err.message);
+            }
+            return;
+        }
+
+        const delBtn = e.target.closest('.delete-app-btn');
+        if (delBtn && !delBtn.disabled) {
+            const slug = delBtn.dataset.deleteSlug;
+            if (!slug) return;
+            if (!confirm(`Delete app "${slug}" and stop its container?`)) return;
+
+            hideAlert();
+            const prevText = delBtn.textContent;
+            delBtn.disabled = true;
+            delBtn.textContent = 'DELETING...';
+
+            try {
+                const res = await fetch(`/api/apps/${encodeURIComponent(slug)}`, {
+                    method: 'DELETE',
+                    headers: { 'Accept': 'application/json' }
+                });
+                const raw = await res.text();
+                let parsed = {};
+                try { parsed = raw ? JSON.parse(raw) : {}; } catch {}
+
+                if (!res.ok) {
+                    throw new Error(parsed.error || `Delete app failed (HTTP ${res.status})`);
+                }
+
+                await loadApps();
+            } catch (err) {
+                delBtn.disabled = false;
+                delBtn.textContent = prevText;
+                showAlert(err.message);
+            }
+        }
+    });
+
+    refreshAppsBtn.addEventListener('click', loadApps);
+    loadApps();
+</script>
+{% endblock %}

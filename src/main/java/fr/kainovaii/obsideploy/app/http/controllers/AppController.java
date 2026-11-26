@@ -1,0 +1,253 @@
+package fr.kainovaii.obsideploy.app.http.controllers;
+
+import com.obsidian.core.database.DB;
+import com.obsidian.core.http.controller.BaseController;
+import com.obsidian.core.http.controller.annotations.Controller;
+import com.obsidian.core.routing.methods.DELETE;
+import com.obsidian.core.routing.methods.GET;
+import com.obsidian.core.routing.methods.POST;
+import com.obsidian.core.security.role.HasRole;
+import com.obsidian.core.security.user.RequireLogin;
+import fr.kainovaii.obsideploy.app.deployment.DeploymentEngine;
+import fr.kainovaii.obsideploy.app.deployment.DeploymentRuntimeHolder;
+import fr.kainovaii.obsideploy.app.deployment.monitor.ContainerMetricsSnapshot;
+import fr.kainovaii.obsideploy.app.http.Json;
+import fr.kainovaii.obsideploy.app.models.App;
+import fr.kainovaii.obsideploy.app.models.Deployment;
+import fr.kainovaii.obsideploy.app.repository.AppRepository;
+import spark.Request;
+import spark.Response;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.NoSuchElementException;
+
+/** Everything under /api/apps/** */
+@Controller
+@RequireLogin
+public class AppController extends BaseController
+{
+    private final AppRepository appRepository = new AppRepository();
+
+    private DeploymentEngine engine()
+    {
+        return DeploymentRuntimeHolder.get().deploymentEngine();
+    }
+
+    // ───────────────────────── CRUD ─────────────────────────
+
+    @GET(value = "/api/apps", name = "apps.index")
+    private Object index(Request req, Response res)
+    {
+        List<Map<String, Object>> apps = DB.withConnection(() ->
+                appRepository.findAll().stream().map(this::toPayload).toList()
+        );
+        return Json.send(res, 200, Map.of("apps", apps));
+    }
+
+    @POST(value = "/api/apps", name = "apps.store")
+    private Object store(Request req, Response res)
+    {
+        Map<String, Object> body = parseBody(req.body());
+
+        String slug = str(body, "slug");
+        String name = str(body, "name");
+        String repoUrl = str(body, "repo_url", "repoUrl");
+
+        if (slug == null || name == null || repoUrl == null)
+        {
+            return Json.send(res, 400, Map.of("error", "Fields 'slug', 'name', and 'repo_url' are required"));
+        }
+        if (!slug.matches("[a-z0-9]([a-z0-9-]*[a-z0-9])?"))
+        {
+            return Json.send(res, 400, Map.of("error", "'slug' must be lowercase letters, digits and dashes"));
+        }
+        if (repoUrl.startsWith("-"))
+        {
+            return Json.send(res, 400, Map.of("error", "Invalid 'repo_url'"));
+        }
+
+        String branch = orDefault(str(body, "branch"), "main");
+        String dockerfile = orDefault(str(body, "dockerfile_path", "dockerfilePath"), "Dockerfile");
+        String context = orDefault(str(body, "context_path", "contextPath"), ".");
+        int port = intOrDefault(first(body, "internal_port", "internalPort"), 8080);
+        String subdomain = orDefault(str(body, "subdomain"), slug + ".localhost");
+
+        if (DB.withConnection(() -> appRepository.findBySlug(slug)) != null)
+        {
+            return Json.send(res, 409, Map.of("error", "An app with this slug already exists"));
+        }
+
+        App created = DB.withTransaction(() ->
+                appRepository.create(slug, name, repoUrl, branch, dockerfile, context, port, subdomain)
+        );
+
+        return Json.send(res, 201, toPayload(created));
+    }
+
+    @DELETE(value = "/api/apps/:slug", name = "apps.delete.api")
+    private Object delete(Request req, Response res)
+    {
+        String slug = req.params(":slug");
+        if (!engine().deleteApp(slug))
+        {
+            return Json.send(res, 404, Map.of("error", "App not found"));
+        }
+        return Json.send(res, 200, Map.of("slug", slug, "deleted", true));
+    }
+
+    // ───────────────────────── Deploy / container ─────────────────────────
+
+    @POST(value = "/api/apps/:slug/deploy", name = "apps.deploy")
+    private Object deploy(Request req, Response res)
+    {
+        String slug = req.params(":slug");
+        try
+        {
+            Deployment dep = engine().enqueueDeployment(slug);
+            String id = dep.getJobId() != null ? dep.getJobId() : String.valueOf(dep.getId());
+
+            return Json.send(res, 202, Map.of(
+                    "id", id,
+                    "deploymentId", id,
+                    "slug", slug,
+                    "status", dep.getStatus() != null ? dep.getStatus() : "QUEUED"
+            ));
+        }
+        catch (IllegalArgumentException e)
+        {
+            return Json.send(res, 404, Map.of("error", e.getMessage()));
+        }
+        catch (Exception e)
+        {
+            return Json.send(res, 500, Map.of("error", message(e, "Deploy failed")));
+        }
+    }
+
+    @GET(value = "/api/apps/:slug/container/logs", name = "apps.container.logs.api")
+    private Object containerLogs(Request req, Response res)
+    {
+        String slug = req.params(":slug");
+
+        int tail = intOrDefault(req.queryParams("tail"), 200);
+        if (tail <= 0 || tail > 2000)
+        {
+            tail = 200;
+        }
+
+        try
+        {
+            List<String> lines = engine().containerLogs(slug, tail);
+            return Json.send(res, 200, Map.of("slug", slug, "lines", lines));
+        }
+        catch (NoSuchElementException e)
+        {
+            return Json.send(res, 404, Map.of("error", e.getMessage()));
+        }
+        catch (Exception e)
+        {
+            return Json.send(res, 500, Map.of("error", message(e, "Failed to read container logs")));
+        }
+    }
+
+    @GET(value = "/api/apps/:slug/metrics", name = "apps.metrics.api")
+    private Object metrics(Request req, Response res)
+    {
+        ContainerMetricsSnapshot snapshot = DeploymentRuntimeHolder.get().monitorCollector().latestForApp(req.params(":slug"));
+        if (snapshot == null)
+        {
+            return Json.send(res, 404, Map.of("error", "Metrics not available"));
+        }
+        return Json.send(res, 200, snapshot);
+    }
+
+    // ───────────────────────── Helpers ─────────────────────────
+
+    private Map<String, Object> toPayload(App app)
+    {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("id", app.getId());
+        map.put("slug", app.getSlug());
+        map.put("name", app.getName());
+        map.put("repo_url", app.getRepoUrl());
+        map.put("branch", app.getBranch());
+        map.put("dockerfile_path", app.getDockerfilePath());
+        map.put("context_path", app.getContextPath());
+        map.put("internal_port", app.getInternalPort());
+        map.put("subdomain", app.getSubdomain());
+        map.put("active_container_id", app.getActiveContainerId());
+        return map;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> parseBody(String raw)
+    {
+        if (raw == null || raw.isBlank())
+        {
+            return Map.of();
+        }
+        try
+        {
+            Map<String, Object> parsed = Json.gson().fromJson(raw, Map.class);
+            return parsed != null ? parsed : Map.of();
+        }
+        catch (Exception e)
+        {
+            return Map.of();
+        }
+    }
+
+    private Object first(Map<String, Object> body, String... keys)
+    {
+        for (String key : keys)
+        {
+            if (body.get(key) != null)
+            {
+                return body.get(key);
+            }
+        }
+        return null;
+    }
+
+    /** First non-blank string value among the given keys, trimmed, or null. */
+    private String str(Map<String, Object> body, String... keys)
+    {
+        Object val = first(body, keys);
+        if (val == null)
+        {
+            return null;
+        }
+        String s = String.valueOf(val).trim();
+        return s.isEmpty() ? null : s;
+    }
+
+    private String orDefault(String val, String fallback)
+    {
+        return val != null ? val : fallback;
+    }
+
+    private int intOrDefault(Object val, int fallback)
+    {
+        if (val instanceof Number n)
+        {
+            return n.intValue();
+        }
+        if (val != null)
+        {
+            try
+            {
+                return Integer.parseInt(String.valueOf(val).trim());
+            }
+            catch (NumberFormatException ignored)
+            {
+            }
+        }
+        return fallback;
+    }
+
+    private String message(Exception e, String fallback)
+    {
+        return e.getMessage() != null ? e.getMessage() : fallback;
+    }
+}

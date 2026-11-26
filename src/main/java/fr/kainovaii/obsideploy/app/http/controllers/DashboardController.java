@@ -1,0 +1,43 @@
+package fr.kainovaii.obsideploy.app.http.controllers;
+
+import com.obsidian.core.http.controller.BaseController;
+import com.obsidian.core.http.controller.annotations.Controller;
+import com.obsidian.core.routing.methods.GET;
+import com.obsidian.core.security.role.HasRole;
+import com.obsidian.core.security.user.RequireLogin;
+import spark.Request;
+import spark.Response;
+
+import java.util.Map;
+
+/** HTML pages only. */
+@Controller
+@RequireLogin
+public class DashboardController extends BaseController
+{
+    @GET(value = "/", name = "dashboard.home")
+    private Object home(Request req, Response res) {
+        res.redirect("/apps");
+        return true;
+    }
+
+    @GET(value = "/apps", name = "dashboard.apps")
+    private Object appsIndex(Request req, Response res) {
+        return render("home.html", Map.of());
+    }
+
+    @GET(value = "/apps/:slug/container", name = "apps.container.show")
+    private Object appContainerShow(Request req, Response res) {
+        return render("container.html", Map.of("slug", req.params(":slug")));
+    }
+
+    @GET(value = "/deployments", name = "deployments.index")
+    private Object deploymentsIndex(Request req, Response res) {
+        return render("deployments/deployments.html", Map.of());
+    }
+
+    @GET(value = "/deployments/:id", name = "deployments.show")
+    private Object deploymentShow(Request req, Response res) {
+        return render("deployments/show.html", Map.of("deploymentId", req.params(":id")));
+    }
+}

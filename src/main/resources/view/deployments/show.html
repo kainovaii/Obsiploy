@@ -1,0 +1,178 @@
+{% extends "view/layout/front.html" %}
+{% block title %}Deployment {{ deploymentId }} — Obsidian{% endblock %}
+
+{% block content %}
+<div class="flex items-center justify-between mb-8">
+    <div>
+        <div class="flex items-center gap-3">
+            <h1 class="text-2xl font-bold text-white tracking-tight">Deployment</h1>
+            <span class="text-xs px-2 py-0.5 bg-zinc-950 border border-zinc-800 text-zinc-400">{{ deploymentId }}</span>
+        </div>
+        <p class="text-xs text-zinc-600 mt-1">Live build &amp; container logs</p>
+    </div>
+
+    <a href="/apps" class="border border-zinc-800 hover:border-red-500 text-zinc-400 hover:text-white text-xs px-4 py-2 transition-colors">
+        ← BACK TO APPS
+    </a>
+</div>
+
+<div class="grid grid-cols-1 sm:grid-cols-3 gap-px bg-zinc-900 border border-zinc-900 mb-8">
+    <div class="bg-zinc-950 px-5 py-4">
+        <p class="text-xs text-zinc-600 uppercase tracking-widest mb-1">Status</p>
+        <div class="flex items-center gap-2 text-sm font-bold text-white">
+            <span class="text-red-500 animate-pulse-dot">●</span>
+            <span id="status-text">CONNECTING</span>
+        </div>
+    </div>
+
+    <div class="bg-zinc-950 px-5 py-4">
+        <p class="text-xs text-zinc-600 uppercase tracking-widest mb-1">Container</p>
+        <p id="container-id" class="text-xs text-zinc-400 truncate">—</p>
+    </div>
+
+    <div class="bg-zinc-950 px-5 py-4">
+        <p class="text-xs text-zinc-600 uppercase tracking-widest mb-1">Stream</p>
+        <p id="ws-state" class="text-xs text-zinc-500">ws://.../ws/deployments</p>
+    </div>
+</div>
+
+<div class="bg-zinc-950 border border-zinc-900">
+    <div class="flex items-center justify-between px-4 py-3 border-b border-zinc-900 text-xs text-zinc-500">
+        <span class="uppercase tracking-widest">Build &amp; Runtime Output</span>
+        <button type="button" id="clear-logs-btn" class="text-zinc-600 hover:text-red-500 transition-colors">
+            CLEAR
+        </button>
+    </div>
+    <pre id="logs-output" class="p-4 text-xs text-zinc-300 overflow-x-auto max-h-[28rem] leading-relaxed whitespace-pre-wrap">Waiting for logs...</pre>
+</div>
+
+<script>
+    const deploymentId = "{{ deploymentId }}";
+    const statusTextEl = document.getElementById('status-text');
+    const containerEl = document.getElementById('container-id');
+    const wsStateEl = document.getElementById('ws-state');
+    const logsEl = document.getElementById('logs-output');
+    const clearBtn = document.getElementById('clear-logs-btn');
+
+    const TERMINAL_STATUSES = new Set(['SUCCESS', 'FAILED', 'CANCELLED', 'STOPPED']);
+
+    let hasClearedPlaceholder = false;
+    let pollTimer = null;
+    let currentStatus = null;
+
+    clearBtn.addEventListener('click', () => {
+        logsEl.textContent = '';
+        hasClearedPlaceholder = true;
+    });
+
+    function appendLine(line) {
+        if (line === null || line === undefined) return;
+        if (!hasClearedPlaceholder) {
+            logsEl.textContent = '';
+            hasClearedPlaceholder = true;
+        }
+        logsEl.textContent += (logsEl.textContent ? '\n' : '') + String(line);
+        logsEl.scrollTop = logsEl.scrollHeight;
+    }
+
+    function setStatus(status, containerId) {
+        if (status) {
+            currentStatus = String(status).toUpperCase();
+            statusTextEl.textContent = currentStatus;
+            if (TERMINAL_STATUSES.has(currentStatus) && pollTimer) {
+                clearInterval(pollTimer);
+                pollTimer = null;
+            }
+        }
+        if (containerId !== undefined && containerId !== null) {
+            const trimmed = String(containerId).trim();
+            containerEl.textContent = trimmed ? trimmed.slice(0, 12) : '—';
+        }
+    }
+
+    function startPolling() {
+        if (!pollTimer) {
+            pollTimer = setInterval(syncFromRest, 2000);
+        }
+    }
+
+    async function syncFromRest() {
+        try {
+            const [depRes, logsRes] = await Promise.all([
+                fetch(`/api/deployments/${encodeURIComponent(deploymentId)}`, { cache: 'no-store' }),
+                fetch(`/api/deployments/${encodeURIComponent(deploymentId)}/logs`, { cache: 'no-store' })
+            ]);
+
+            if (depRes.ok) {
+                const dep = await depRes.json();
+                setStatus(dep.status, dep.containerId);
+            } else if (depRes.status === 404 && !currentStatus) {
+                statusTextEl.textContent = 'NOT FOUND';
+            }
+
+            if (logsRes.ok) {
+                const data = await logsRes.json();
+                if (Array.isArray(data.lines) && data.lines.length > 0) {
+                    logsEl.textContent = data.lines.join('\n');
+                    hasClearedPlaceholder = true;
+                    logsEl.scrollTop = logsEl.scrollHeight;
+                }
+            }
+        } catch (_) {}
+    }
+
+    function connectWs() {
+        const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const wsUrl = `${proto}//${window.location.host}/ws/deployments`;
+        wsStateEl.textContent = `connecting (${wsUrl})`;
+
+        const ws = new WebSocket(wsUrl);
+
+        ws.onopen = () => {
+            wsStateEl.textContent = 'connected';
+            ws.send(JSON.stringify({ action: 'subscribe', deploymentId }));
+            syncFromRest();
+        };
+
+        ws.onmessage = (event) => {
+            try {
+                const payload = JSON.parse(event.data);
+                if (payload.deploymentId && payload.deploymentId !== deploymentId) return;
+                if (payload.status || payload.containerId !== undefined) {
+                    setStatus(payload.status, payload.containerId);
+                }
+                if (Array.isArray(payload.lines)) {
+                    if (payload.snapshot) {
+                        if (payload.lines.length > 0) {
+                            logsEl.textContent = payload.lines.join('\n');
+                            hasClearedPlaceholder = true;
+                            logsEl.scrollTop = logsEl.scrollHeight;
+                        }
+                    } else {
+                        payload.lines.forEach(appendLine);
+                    }
+                } else if (payload.line) {
+                    appendLine(payload.line);
+                }
+            } catch (_) {
+                appendLine(event.data);
+            }
+        };
+
+        ws.onclose = () => {
+            wsStateEl.textContent = 'disconnected (rest fallback)';
+            syncFromRest();
+            startPolling();
+        };
+
+        ws.onerror = () => {
+            wsStateEl.textContent = 'error (rest fallback)';
+            startPolling();
+        };
+    }
+
+    syncFromRest();
+    startPolling();
+    connectWs();
+</script>
+{% endblock %}
