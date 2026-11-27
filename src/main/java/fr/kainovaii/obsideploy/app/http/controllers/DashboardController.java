@@ -1,22 +1,26 @@
 package fr.kainovaii.obsideploy.app.http.controllers;
 
+import com.obsidian.core.di.annotations.Inject;
 import com.obsidian.core.http.controller.BaseController;
 import com.obsidian.core.http.controller.annotations.Controller;
 import com.obsidian.core.routing.methods.GET;
-import com.obsidian.core.security.role.HasRole;
 import com.obsidian.core.security.user.RequireLogin;
+import fr.kainovaii.obsideploy.app.repository.UserRepository;
 import spark.Request;
 import spark.Response;
 
 import java.util.Map;
 
-/** HTML pages only. */
 @Controller
 @RequireLogin
 public class DashboardController extends BaseController
 {
+    @Inject
+    UserRepository userRepository;
+
     @GET(value = "/", name = "dashboard.home")
-    private Object home(Request req, Response res) {
+    private Object home(Request req, Response res)
+    {
         res.redirect("/apps");
         return true;
     }

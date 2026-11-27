@@ -8,7 +8,6 @@
     <link rel="stylesheet" href="/assets/style.css">
 </head>
 <body class="bg-black text-zinc-300 min-h-screen flex flex-col justify-between px-6">
-
 <div class="w-full max-w-4xl mx-auto pt-8">
     <header class="flex items-center justify-between pb-8 mb-10 border-b border-zinc-900">
         <div class="flex items-center gap-6">
@@ -35,11 +34,9 @@
         {% block content %}{% endblock %}
     </main>
 </div>
-
 <footer class="w-full max-w-4xl mx-auto py-8 mt-16 text-center text-xs text-zinc-800">
     © 2026 KainoVaii — MIT License
 </footer>
-
 {{ flash() | raw }}
 </body>
 </html>
