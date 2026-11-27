@@ -1,0 +1,88 @@
+<div live:id="{{ _id }}">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
+        <div>
+            <h1 class="text-2xl font-bold text-white tracking-tight">Apps</h1>
+            <p class="text-xs text-zinc-600 mt-1">Manage applications, deployments &amp; active containers</p>
+        </div>
+
+        <div class="flex items-center gap-2">
+            <a href="/deployments" class="border border-zinc-800 hover:border-zinc-600 text-zinc-300 text-xs font-bold px-3.5 py-2 transition-colors">DEPLOYMENTS →</a>
+            <button type="button" live:click="refresh" class="border border-zinc-800 hover:border-zinc-600 text-zinc-300 text-xs font-bold px-3.5 py-2 transition-colors">REFRESH</button>
+            <button type="button" live:click="toggleCreate" class="bg-white hover:bg-zinc-200 text-black text-xs font-bold px-3.5 py-2 transition-colors">
+                {% if showCreate %}CLOSE{% else %}+ NEW APP{% endif %}
+            </button>
+        </div>
+    </div>
+
+    {% if error %}
+    <div class="bg-black border border-red-500/30 px-4 py-3 mb-6 text-xs text-red-400">{{ error }}</div>
+    {% endif %}
+
+    {% if showCreate %}
+    <div class="bg-black border border-zinc-800 p-6 mb-6">
+        <h2 class="text-sm font-bold text-white uppercase tracking-wider mb-4">Create App</h2>
+
+        <form live:submit="create" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div>
+                <label class="block text-[11px] text-zinc-400 mb-1">SLUG *</label>
+                <input type="text" live:model="slug" live:debounce="300" value="{{ slug }}" placeholder="site" class="input w-full text-xs px-3 py-2 bg-zinc-950 text-white border border-zinc-800" />
+            </div>
+            <div>
+                <label class="block text-[11px] text-zinc-400 mb-1">NAME *</label>
+                <input type="text" live:model="name" live:debounce="300" value="{{ name }}" placeholder="My Site" class="input w-full text-xs px-3 py-2 bg-zinc-950 text-white border border-zinc-800" />
+            </div>
+            <div class="sm:col-span-2">
+                <label class="block text-[11px] text-zinc-400 mb-1">REPO URL *</label>
+                <input type="text" live:model="repoUrl" live:debounce="300" value="{{ repoUrl }}" placeholder="https://github.com/..." class="input w-full text-xs px-3 py-2 bg-zinc-950 text-white border border-zinc-800" />
+            </div>
+            <div>
+                <label class="block text-[11px] text-zinc-400 mb-1">BRANCH</label>
+                <input type="text" live:model="branch" live:debounce="300" value="{{ branch }}" class="input w-full text-xs px-3 py-2 bg-zinc-950 text-white border border-zinc-800" />
+            </div>
+            <div>
+                <label class="block text-[11px] text-zinc-400 mb-1">DOCKERFILE</label>
+                <input type="text" live:model="dockerfilePath" live:debounce="300" value="{{ dockerfilePath }}" class="input w-full text-xs px-3 py-2 bg-zinc-950 text-white border border-zinc-800" />
+            </div>
+            <div>
+                <label class="block text-[11px] text-zinc-400 mb-1">CONTEXT</label>
+                <input type="text" live:model="contextPath" live:debounce="300" value="{{ contextPath }}" class="input w-full text-xs px-3 py-2 bg-zinc-950 text-white border border-zinc-800" />
+            </div>
+            <div>
+                <label class="block text-[11px] text-zinc-400 mb-1">INTERNAL PORT</label>
+                <input type="text" live:model="internalPort" live:debounce="300" value="{{ internalPort }}" class="input w-full text-xs px-3 py-2 bg-zinc-950 text-white border border-zinc-800" />
+            </div>
+            <div class="sm:col-span-2">
+                <label class="block text-[11px] text-zinc-400 mb-1">SUBDOMAIN</label>
+                <input type="text" live:model="subdomain" live:debounce="300" value="{{ subdomain }}" placeholder="auto: slug.localhost" class="input w-full text-xs px-3 py-2 bg-zinc-950 text-white border border-zinc-800" />
+            </div>
+            <div class="sm:col-span-2 flex items-end justify-end gap-2">
+                <button type="button" live:click="toggleCreate" class="border border-zinc-800 hover:border-zinc-600 text-zinc-300 text-xs font-bold px-3.5 py-2 transition-colors">CANCEL</button>
+                <button type="submit" class="bg-white hover:bg-zinc-200 text-black text-xs font-bold px-4 py-2 transition-colors">CREATE</button>
+            </div>
+        </form>
+    </div>
+    {% endif %}
+
+    <div class="grid grid-cols-1 gap-px bg-zinc-900 border border-zinc-900">
+        {% for app in apps %}
+        <div class="bg-black hover:bg-zinc-950 transition-colors px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-3 mb-1">
+                    <span class="text-sm font-bold text-white">{{ app.name }}</span>
+                    <span class="text-xs text-zinc-500 font-mono">{{ app.slug }}</span>
+                    <span class="text-xs text-zinc-600 font-mono">{{ app.subdomain }}</span>
+                </div>
+                <div class="text-xs text-zinc-600 font-mono">container: <span class="text-zinc-400">{{ app.container }}</span></div>
+            </div>
+
+            <div class="flex items-center gap-2 shrink-0">
+                <a href="/apps/{{ app.slug }}/container" class="border border-zinc-800 hover:border-zinc-600 text-zinc-300 text-xs font-bold px-3 py-2 transition-colors">CONTAINER</a>
+                <button type="button" live:click="deploy({{ app.id }})" class="bg-white hover:bg-zinc-200 text-black text-xs font-bold px-3.5 py-2 transition-colors">DEPLOY</button>
+                <button type="button" live:click="delete({{ app.id }})" live:confirm="Delete app {{ app.slug }} and stop its container?" class="bg-red-500 hover:bg-red-600 text-black text-xs font-bold px-3 py-2 transition-colors">DELETE</button>
+            </div>
+        </div>
+        {% else %}
+        <div class="bg-black px-6 py-10 text-center text-xs text-zinc-600">No apps found.</div>
+        {% endfor %}
+    </div>
+</div>

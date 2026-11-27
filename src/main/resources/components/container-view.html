@@ -1,0 +1,61 @@
+<div live:id="{{ _id }}" live:poll.3s="refresh">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
+        <div>
+            <a href="/apps" class="text-xs text-zinc-500 hover:text-white transition-colors">← BACK TO APPS</a>
+            <div class="flex items-center gap-3 mt-2">
+                <span class="{% if hasContainer %}text-emerald-400{% else %}text-zinc-700{% endif %} text-xs">●</span>
+                <h1 class="text-2xl font-bold text-white tracking-tight">{% if app %}{{ app.name }}{% else %}{{ slug }}{% endif %}</h1>
+                <span class="text-xs text-zinc-500 font-mono">{{ slug }}</span>
+            </div>
+        </div>
+        <button type="button" live:click="refresh" class="bg-red-500 hover:bg-red-600 text-black text-xs font-bold px-3.5 py-2 transition-colors tracking-wide">REFRESH</button>
+    </div>
+
+    {% if app %}
+    <section class="bg-zinc-950 border border-zinc-900 p-5 mb-6">
+        <div class="flex items-center justify-between mb-4">
+            <span class="text-xs text-zinc-500 uppercase tracking-widest">Active Container</span>
+            <span class="text-xs text-zinc-400 font-mono">{{ app.subdomain }}</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+            <div class="bg-black border border-zinc-900 p-3.5">
+                <div class="text-zinc-600 mb-1">Container ID</div>
+                <div class="text-white font-mono break-all">{% if hasContainer %}{{ app.activeContainerId }}{% else %}No active container{% endif %}</div>
+            </div>
+            <div class="bg-black border border-zinc-900 p-3.5">
+                <div class="text-zinc-600 mb-1">Internal Port / Subdomain</div>
+                <div class="text-white font-mono">:{{ app.internalPort }} · {{ app.subdomain }}</div>
+            </div>
+            <div class="bg-black border border-zinc-900 p-3.5">
+                <div class="text-zinc-600 mb-1">Source</div>
+                <div class="text-zinc-300 font-mono truncate">{{ app.repoUrl }} #{{ app.branch }}</div>
+            </div>
+        </div>
+    </section>
+    {% endif %}
+
+    <section class="bg-zinc-950 border border-zinc-900 p-5 mb-6">
+        <div class="flex items-center justify-between mb-4">
+            <span class="text-xs text-zinc-500 uppercase tracking-widest">Container Metrics</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+            {% for m in metrics %}
+            <div class="bg-black border border-zinc-900 p-3.5">
+                <div class="text-zinc-600 mb-1">{{ m.label }}</div>
+                <div class="text-white font-mono truncate">{{ m.value }}</div>
+            </div>
+            {% else %}
+            <div class="bg-black border border-zinc-900 p-3.5 text-zinc-500 sm:col-span-2 lg:col-span-4">No metrics snapshot available.</div>
+            {% endfor %}
+        </div>
+    </section>
+
+    <section class="bg-zinc-950 border border-zinc-900 p-5">
+        <div class="flex items-center justify-between mb-3">
+            <span class="text-xs text-zinc-500 uppercase tracking-widest">Container Stdout / Stderr (newest first)</span>
+            <span class="text-xs text-zinc-600 font-mono">{{ logLines | length }} lines</span>
+        </div>
+        <pre class="bg-black border border-zinc-900 p-4 text-xs text-zinc-300 font-mono overflow-x-auto max-h-[30rem] whitespace-pre-wrap">{% for line in logLines %}{{ line }}
+{% else %}(No container output yet){% endfor %}</pre>
+    </section>
+</div>

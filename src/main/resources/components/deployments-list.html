@@ -1,0 +1,47 @@
+<div live:id="{{ _id }}" live:poll.3s="refresh">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
+        <div>
+            <a href="/apps" class="text-xs text-zinc-500 hover:text-white transition-colors">← APPS</a>
+            <h1 class="text-2xl font-bold text-white tracking-tight mt-2">Deployments</h1>
+            <p class="text-xs text-zinc-600 mt-1">All deployment jobs, break controls &amp; cleanup · refreshes every 3s</p>
+        </div>
+
+        <div class="flex items-center gap-2">
+            <select live:model="filter" class="input text-xs px-3 py-2 bg-zinc-950 text-zinc-300">
+                {% for s in statuses %}
+                <option value="{{ s }}" {% if s == filter %}selected{% endif %}>{% if s == "ALL" %}ALL STATUSES{% else %}{{ s }}{% endif %}</option>
+                {% endfor %}
+            </select>
+            <button type="button" live:click="refresh" class="border border-zinc-800 hover:border-zinc-600 text-zinc-300 text-xs font-bold px-3.5 py-2 transition-colors">REFRESH</button>
+        </div>
+    </div>
+
+    {% if error %}
+    <div class="bg-black border border-red-500/30 px-4 py-3 mb-6 text-xs text-red-400">{{ error }}</div>
+    {% endif %}
+
+    <div class="grid grid-cols-1 gap-px bg-zinc-900 border border-zinc-900">
+        {% for d in deployments %}
+        <div class="bg-black hover:bg-zinc-950 transition-colors px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-3 mb-1">
+                    <span class="text-sm font-bold text-white font-mono">{{ d.jobId }}</span>
+                    <span class="text-[10px] uppercase tracking-wider border px-1.5 py-0.5 font-mono {% if d.bad %}text-red-400 border-red-500/30{% elseif d.ok %}text-white border-zinc-600{% else %}text-zinc-400 border-zinc-700{% endif %}">{{ d.status }}</span>
+                    <span class="text-xs text-zinc-500">{{ d.app }}</span>
+                </div>
+                <div class="text-xs text-zinc-600 font-mono">container: <span class="text-zinc-400">{{ d.container }}</span></div>
+            </div>
+
+            <div class="flex items-center gap-2 shrink-0">
+                <a href="/deployments/{{ d.jobId }}" class="border border-zinc-800 hover:border-zinc-600 text-zinc-300 text-xs font-bold px-3 py-2 transition-colors">LOGS →</a>
+                {% if d.canBreak %}
+                <button type="button" live:click="breakDeployment({{ d.id }})" live:confirm="Break deployment {{ d.jobId }}?" class="bg-red-500 hover:bg-red-600 text-black text-xs font-bold px-3.5 py-2 transition-colors tracking-wide">BREAK</button>
+                {% endif %}
+                <button type="button" live:click="deleteDeployment({{ d.id }})" live:confirm="Delete deployment {{ d.jobId }}?" class="border border-zinc-800 hover:border-red-500/50 hover:text-red-400 text-zinc-300 text-xs font-bold px-3 py-2 transition-colors">DELETE</button>
+            </div>
+        </div>
+        {% else %}
+        <div class="bg-black px-6 py-10 text-center text-xs text-zinc-600">No deployments matching filter.</div>
+        {% endfor %}
+    </div>
+</div>

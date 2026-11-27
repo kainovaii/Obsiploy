@@ -1,0 +1,28 @@
+<div live:id="{{ _id }}" live:poll.2s="refresh">
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-px bg-zinc-900 border border-zinc-900 mb-8">
+        <div class="bg-zinc-950 px-5 py-4">
+            <p class="text-xs text-zinc-600 uppercase tracking-widest mb-1">Status</p>
+            <div class="flex items-center gap-2 text-sm font-bold text-white">
+                <span class="{% if bad %}text-red-500{% elseif done %}text-emerald-400{% else %}text-red-500 animate-pulse-dot{% endif %}">●</span>
+                <span>{{ status }}</span>
+            </div>
+        </div>
+        <div class="bg-zinc-950 px-5 py-4">
+            <p class="text-xs text-zinc-600 uppercase tracking-widest mb-1">Container</p>
+            <p class="text-xs text-zinc-400 truncate">{{ container }}</p>
+        </div>
+        <div class="bg-zinc-950 px-5 py-4">
+            <p class="text-xs text-zinc-600 uppercase tracking-widest mb-1">Refresh</p>
+            <p class="text-xs text-zinc-500">every 2s</p>
+        </div>
+    </div>
+
+    <div class="bg-zinc-950 border border-zinc-900">
+        <div class="flex items-center justify-between px-4 py-3 border-b border-zinc-900 text-xs text-zinc-500">
+            <span class="uppercase tracking-widest">Build &amp; Runtime Output (newest first)</span>
+            <span class="font-mono text-zinc-600">{{ lines | length }} lines</span>
+        </div>
+        <pre class="p-4 text-xs text-zinc-300 overflow-x-auto max-h-[28rem] leading-relaxed whitespace-pre-wrap">{% for line in lines %}{{ line }}
+{% else %}Waiting for logs...{% endfor %}</pre>
+    </div>
+</div>
