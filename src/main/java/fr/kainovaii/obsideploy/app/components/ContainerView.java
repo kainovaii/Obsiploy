@@ -77,9 +77,9 @@ public class ContainerView extends LiveComponent
     {
         try
         {
-            List<String> lines = new ArrayList<>(DeploymentRuntimeHolder.get().deploymentEngine().containerLogs(slug, 200));
-            Collections.reverse(lines);
-            return lines;
+            return DeploymentRuntimeHolder.get().deploymentEngine().containerLogs(slug, 200).stream()
+                .map(l -> l.replaceAll("\u001B\\[[;\\d]*[A-Za-z]", ""))
+                .toList();
         }
         catch (NoSuchElementException e)
         {

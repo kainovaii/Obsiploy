@@ -73,9 +73,9 @@ public class DeploymentLogs extends LiveComponent
 
     public List<String> getLines()
     {
-        List<String> lines = new ArrayList<>(engine().getLogs(deploymentId));
-        Collections.reverse(lines);
-        return lines;
+        return engine().getLogs(deploymentId).stream()
+                .map(l -> l.replaceAll("\u001B\\[[;\\d]*[A-Za-z]", ""))
+                .toList();
     }
 
     @Override

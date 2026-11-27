@@ -22,7 +22,14 @@
             <span class="uppercase tracking-widest">Build &amp; Runtime Output (newest first)</span>
             <span class="font-mono text-zinc-600">{{ lines | length }} lines</span>
         </div>
-        <pre class="p-4 text-xs text-zinc-300 overflow-x-auto max-h-[28rem] leading-relaxed whitespace-pre-wrap">{% for line in lines %}{{ line }}
-{% else %}Waiting for logs...{% endfor %}</pre>
+        <div class="flex flex-col-reverse overflow-auto max-h-[28rem]">
+            <div class="p-4 text-xs text-zinc-300 font-mono">
+                {% for line in lines %}
+                <div class="whitespace-pre-wrap break-all min-h-[1em]">{{ line }}</div>
+                {% else %}
+                <div>Waiting for logs...</div>
+                {% endfor %}
+            </div>
+        </div>
     </div>
 </div>
