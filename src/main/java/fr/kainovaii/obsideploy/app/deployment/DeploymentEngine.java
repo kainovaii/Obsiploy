@@ -270,7 +270,10 @@ public class DeploymentEngine
                 throw new IllegalStateException("Healthcheck failed for container " + newContainerId);
             }
 
-            routeController.bindRoute(spec.id(), spec.subdomain(), containerName, spec.internalPort());
+            if (!PortMode.enabled())
+            {
+                routeController.bindRoute(spec.id(), spec.subdomain(), containerName, spec.internalPort());
+            }
 
             String finalContainerId = newContainerId;
             String oldContainerId = DB.withTransaction(() -> {

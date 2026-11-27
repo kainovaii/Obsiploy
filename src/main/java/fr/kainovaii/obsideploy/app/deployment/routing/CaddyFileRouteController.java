@@ -15,9 +15,11 @@ public class CaddyFileRouteController implements RouteController
     private final Path routesDir;
     private final List<String> reloadCommand;
 
+    /** "http://" when ROUTE_SCHEME=http (plain HTTP, no TLS), otherwise empty. */
+    private final String scheme = "http".equalsIgnoreCase(System.getenv("ROUTE_SCHEME")) ? "http://" : "";
+
     /**
-     * @param reloadCommand command run after each change so Caddy picks it up
-     *                      (empty = no reload, Caddy must watch the directory itself)
+     * @param reloadCommand command run after each change so Caddy picks it up (empty = no reload, Caddy must watch the directory itself)
      */
     public CaddyFileRouteController(Path routesDir, List<String> reloadCommand)
     {
@@ -30,7 +32,7 @@ public class CaddyFileRouteController implements RouteController
     {
         Files.createDirectories(routesDir);
 
-        String host = requireSafeHost(subdomain);
+        String host = scheme + requireSafeHost(subdomain);
         String upstream = containerName + ":" + internalPort;
 
         String snippet = """
@@ -43,10 +45,22 @@ public class CaddyFileRouteController implements RouteController
         Path targetFile = routesDir.resolve(safeName + ".caddy");
         Path tempFile = routesDir.resolve("." + safeName + ".caddy.tmp");
 
+        // Keep the previous route so we can roll back if Caddy rejects the new one
+        String previous = Files.exists(targetFile) ? Files.readString(targetFile, StandardCharsets.UTF_8) : null;
+
         Files.writeString(tempFile, snippet, StandardCharsets.UTF_8);
         Files.move(tempFile, targetFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
 
-        reload();
+        try
+        {
+            reload();
+        }
+        catch (Exception ex)
+        {
+            restore(targetFile, tempFile, previous);
+            try { reload(); } catch (Exception ignored) { /* best effort: old route back in place */ }
+            throw ex;
+        }
     }
 
     @Override
@@ -57,6 +71,17 @@ public class CaddyFileRouteController implements RouteController
         {
             reload();
         }
+    }
+
+    private void restore(Path targetFile, Path tempFile, String previous) throws Exception
+    {
+        if (previous == null)
+        {
+            Files.deleteIfExists(targetFile);
+            return;
+        }
+        Files.writeString(tempFile, previous, StandardCharsets.UTF_8);
+        Files.move(tempFile, targetFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
     }
 
     private void reload() throws Exception

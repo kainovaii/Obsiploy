@@ -6,17 +6,18 @@ import com.obsidian.core.livecomponents.annotations.LiveComponentImpl;
 import com.obsidian.core.livecomponents.annotations.Prop;
 import com.obsidian.core.livecomponents.core.LiveComponent;
 import fr.kainovaii.obsideploy.app.deployment.DeploymentRuntimeHolder;
+import fr.kainovaii.obsideploy.app.deployment.PortMode;
 import fr.kainovaii.obsideploy.app.deployment.monitor.ContainerMetricsSnapshot;
 import fr.kainovaii.obsideploy.app.models.App;
 import fr.kainovaii.obsideploy.app.services.AppService;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 
+/** Active container info, metrics and stdout/stderr (newest line at the bottom). */
 @LiveComponentImpl
 public class ContainerView extends LiveComponent
 {
@@ -33,29 +34,43 @@ public class ContainerView extends LiveComponent
 
     public String getSlug() { return slug; }
 
-    public Map<String, Object> getInfo()
-    {
-        App app = appService.findBySlug(slug);
-        if (app == null)
-        {
-            return null;
-        }
-        String container = app.getActiveContainerId() == null ? "" : app.getActiveContainerId().trim();
+    private App loadApp() { return appService.findBySlug(slug); }
 
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("name", app.getName());
-        m.put("subdomain", app.getSubdomain());
-        m.put("port", app.getInternalPort());
-        m.put("repo", app.getRepoUrl());
-        m.put("branch", app.getBranch());
-        m.put("container", container);
-        return m;
+    private static String nz(String v) { return v == null ? "" : v.trim(); }
+
+    public boolean isHasApp() { return loadApp() != null; }
+
+    public String getAppName() { App a = loadApp(); return a == null ? "" : nz(a.getName()); }
+
+    public String getAppSubdomain() { App a = loadApp(); return a == null ? "" : nz(a.getSubdomain()); }
+
+    public String getAppPort() { App a = loadApp(); return a == null ? "" : String.valueOf(a.getInternalPort()); }
+
+    public String getAppRepo() { App a = loadApp(); return a == null ? "" : nz(a.getRepoUrl()); }
+
+    public String getAppBranch() { App a = loadApp(); return a == null ? "" : nz(a.getBranch()); }
+
+    public String getContainerId() { App a = loadApp(); return a == null ? "" : nz(a.getActiveContainerId()); }
+
+    public boolean isHasContainer() { return !getContainerId().isEmpty(); }
+
+    /** Host port Docker published for the active container ("" if none). */
+    public String getPublicPort()
+    {
+        App a = loadApp();
+        if (a == null || nz(a.getActiveContainerId()).isEmpty())
+        {
+            return "";
+        }
+        String port = PortMode.hostPort(nz(a.getActiveContainerId()), a.getInternalPort());
+        return port == null ? "" : port;
     }
 
-    public boolean isHasContainer()
+    /** http://PUBLIC_HOST:<published port>, "" if the container has no published port. */
+    public String getPublicUrl()
     {
-        Map<String, Object> info = getInfo();
-        return info != null && !((String) info.get("container")).isEmpty();
+        String port = getPublicPort();
+        return port.isEmpty() ? "" : PortMode.baseUrl() + ":" + port;
     }
 
     public List<Map<String, String>> getMetrics()
@@ -78,8 +93,8 @@ public class ContainerView extends LiveComponent
         try
         {
             return DeploymentRuntimeHolder.get().deploymentEngine().containerLogs(slug, 200).stream()
-                .map(l -> l.replaceAll("\u001B\\[[;\\d]*[A-Za-z]", ""))
-                .toList();
+                    .map(l -> l.replaceAll("\u001B\\[[;\\d]*[A-Za-z]", ""))
+                    .toList();
         }
         catch (NoSuchElementException e)
         {

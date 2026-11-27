@@ -56,6 +56,12 @@ public class CliContainerRuntime implements ContainerRuntime
                 "--restart", "unless-stopped"
         ));
 
+        if (fr.kainovaii.obsideploy.app.deployment.PortMode.enabled())
+        {
+            cmd.add("-p");
+            cmd.add(String.valueOf(internalPort)); // host port picked by Docker
+        }
+
         if (envVars != null)
         {
             for (Map.Entry<String, String> entry : envVars.entrySet())
