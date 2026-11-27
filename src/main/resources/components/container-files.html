@@ -1,0 +1,42 @@
+<div live:id="{{ _id }}">
+    <section class="bg-zinc-950 border border-zinc-900 p-5">
+        <div class="flex items-center justify-between mb-4">
+            <span class="text-xs text-zinc-500 uppercase tracking-widest">Container Files</span>
+            <span class="text-xs text-zinc-400 font-mono break-all">{{ currentDir }}</span>
+        </div>
+
+        {% if error %}<div class="mb-3 text-xs text-red-400 border border-red-900 bg-red-950/30 px-3 py-2">{{ error }}</div>{% endif %}
+        {% if notice %}<div class="mb-3 text-xs text-emerald-400 border border-emerald-900 bg-emerald-950/30 px-3 py-2">{{ notice }}</div>{% endif %}
+
+        {% if hasContainer %}
+        <div class="bg-black border border-zinc-900 mb-4">
+            {% if canGoParent %}
+            <button type="button" live:click="goParent" class="block w-full text-left px-4 py-2 text-xs text-zinc-400 hover:text-white hover:bg-zinc-950 font-mono border-b border-zinc-900">.. (parent)</button>
+            {% endif %}
+            {% for e in entries %}
+            {% if e.isDir %}
+            <button type="button" live:click="openDir('{{ e.path }}')" class="flex w-full items-center justify-between px-4 py-2 text-xs text-zinc-200 hover:bg-zinc-950 font-mono border-b border-zinc-900 text-left">
+                <span>📁 {{ e.name }}</span><span class="text-zinc-600">dir</span>
+            </button>
+            {% else %}
+            <button type="button" live:click="openFile('{{ e.path }}')" class="flex w-full items-center justify-between px-4 py-2 text-xs text-zinc-300 hover:bg-zinc-950 font-mono border-b border-zinc-900 text-left">
+                <span>{{ e.name }}</span><span class="text-zinc-600">{{ e.size }} B</span>
+            </button>
+            {% endif %}
+            {% else %}
+            <div class="px-4 py-3 text-xs text-zinc-600">(empty directory)</div>
+            {% endfor %}
+        </div>
+
+        {% if selectedFile %}
+        <div class="flex items-center justify-between mb-2">
+            <span class="text-xs text-zinc-400 font-mono break-all">{{ selectedFile }}</span>
+            <button type="button" live:click="saveFile" class="bg-red-500 hover:bg-red-600 text-black text-xs font-bold px-3.5 py-2 transition-colors">SAVE</button>
+        </div>
+        <textarea live:model="fileContent" live:debounce="500" rows="18" spellcheck="false" class="w-full bg-black border border-zinc-900 text-zinc-200 text-xs font-mono p-3">{{ fileContent }}</textarea>
+        {% endif %}
+        {% else %}
+        <div class="text-xs text-zinc-500">No active container for this app.</div>
+        {% endif %}
+    </section>
+</div>

@@ -1,0 +1,35 @@
+<div live:id="{{ _id }}">
+    <section class="bg-zinc-950 border border-zinc-900 p-5">
+        <div class="flex items-center justify-between mb-4">
+            <span class="text-xs text-zinc-500 uppercase tracking-widest">Environment Variables</span>
+            <span class="text-xs text-zinc-600">Values are write-only · applied on next deploy</span>
+        </div>
+
+        {% if error %}
+        <div class="bg-black border border-red-500/30 px-4 py-3 mb-4 text-xs text-red-400">{{ error }}</div>
+        {% endif %}
+        {% if notice %}
+        <div class="bg-black border border-emerald-500/30 px-4 py-3 mb-4 text-xs text-emerald-400">{{ notice }}</div>
+        {% endif %}
+
+        <form live:submit="save" class="grid grid-cols-1 sm:grid-cols-5 gap-3 mb-4">
+            <input type="text" live:model="varName" live:debounce="1000" value="{{ varName }}" placeholder="DATABASE_URL" autocomplete="off" class="input sm:col-span-2 w-full text-xs px-3 py-2 bg-black text-white border border-zinc-800 font-mono"  />
+            <input type="password" live:model="varValue" live:debounce="1000" value="{{ varValue }}" placeholder="value" autocomplete="off" class="input sm:col-span-2 w-full text-xs px-3 py-2 bg-black text-white border border-zinc-800 font-mono" />
+            <button type="submit" class="bg-white hover:bg-zinc-200 text-black text-xs font-bold px-4 py-2 transition-colors">SET</button>
+        </form>
+
+        <div class="grid grid-cols-1 gap-px bg-zinc-900 border border-zinc-900">
+            {% for v in vars %}
+            <div class="bg-black px-4 py-2.5 flex items-center justify-between gap-4 text-xs">
+                <span class="text-white font-mono break-all">{{ v.name }}</span>
+                <div class="flex items-center gap-3 shrink-0">
+                    <span class="text-zinc-600 font-mono">••••••••</span>
+                    <button type="button" live:click="remove({{ v.idx }})" live:confirm="Remove {{ v.name }}?" class="text-red-400 hover:text-red-300 font-bold">REMOVE</button>
+                </div>
+            </div>
+            {% else %}
+            <div class="bg-black px-4 py-6 text-center text-xs text-zinc-600">No variables set.</div>
+            {% endfor %}
+        </div>
+    </section>
+</div>
