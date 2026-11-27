@@ -18,8 +18,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Everything under /api/deployments/** */
 @Controller
+@RequireLogin
 public class DeploymentController extends BaseController
 {
     private DeploymentEngine engine()

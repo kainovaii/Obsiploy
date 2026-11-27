@@ -2,7 +2,16 @@
 {% block title %}Container — {{ slug }} — Obsidian{% endblock %}
 
 {% block content %}
-<div live:lazy="ContainerView" live:props='{"slug": "{{ slug }}"}'>
-    <div class="animate-pulse h-24 bg-zinc-900"></div>
+<div class="flex flex-col lg:flex-row gap-6">
+    <aside class="lg:w-72 lg:shrink-0">
+        <div live:lazy="ContainerSidebar" live:props='{"slug": "{{ slug }}", "tab": "overview"}'>
+            <div class="animate-pulse h-64 bg-zinc-900"></div>
+        </div>
+    </aside>
+    <div class="flex-1 min-w-0">
+        <div live:lazy="ContainerView" live:props='{"slug": "{{ slug }}"}'>
+            <div class="animate-pulse h-24 bg-zinc-900"></div>
+        </div>
+    </div>
 </div>
 {% endblock %}

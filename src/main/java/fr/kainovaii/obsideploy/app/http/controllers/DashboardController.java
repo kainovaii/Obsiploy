@@ -35,6 +35,16 @@ public class DashboardController extends BaseController
         return render("container.html", Map.of("slug", req.params(":slug")));
     }
 
+    @GET(value = "/apps/:slug/edit", name = "apps.container.edit")
+    private Object appContainerEdit(Request req, Response res) {
+        return render("container-edit.html", Map.of("slug", req.params(":slug")));
+    }
+
+    @GET(value = "/apps/:slug/files", name = "apps.container.files")
+    private Object appContainerFiles(Request req, Response res) {
+        return render("container-files.html", Map.of("slug", req.params(":slug")));
+    }
+
     @GET(value = "/deployments", name = "deployments.index")
     private Object deploymentsIndex(Request req, Response res) {
         return render("deployments/deployments.html", Map.of());

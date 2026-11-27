@@ -7,7 +7,7 @@ import fr.kainovaii.obsideploy.app.deployment.runtime.CliContainerRuntime;
 import fr.kainovaii.obsideploy.app.deployment.runtime.ContainerRuntime;
 import fr.kainovaii.obsideploy.app.repository.AppRepository;
 import fr.kainovaii.obsideploy.app.repository.DeploymentRepository;
-import fr.kainovaii.obsideploy.app.websockets.DeploymentLogsSocket;
+import fr.kainovaii.obsideploy.app.http.websockets.DeploymentLogsSocket;
 
 import java.nio.file.Path;
 import java.util.Arrays;

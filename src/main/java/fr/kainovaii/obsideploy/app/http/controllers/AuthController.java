@@ -26,13 +26,21 @@ public class AuthController extends BaseController
     @Inject
     UserRepository userRepository;
 
+    /** Serialises the "first account" check + creation so two concurrent requests can't both pass it. */
+    private static final Object REGISTER_LOCK = new Object();
+
+    private boolean hasUsers()
+    {
+        return !userRepository.findAll().isEmpty();
+    }
+
     /**
      * Shows the login form.
      */
     @GET("/login")
     public String loginForm(Request req, Response res)
     {
-        if (userRepository.findAll().isEmpty()) { res.redirect("/register"); }
+        if (!hasUsers()) { res.redirect("/register"); halt(); }
 
         return render("auth/login.html", null);
     }
@@ -64,7 +72,7 @@ public class AuthController extends BaseController
     @GET("/register")
     public String registerForm(Request req, Response res)
     {
-        if ((long) userRepository.findAll().size() >= 1) { res.redirect("/login"); }
+        if (hasUsers()) { res.redirect("/login"); halt(); }
 
         return render("auth/register.html", null);
     }
@@ -77,6 +85,10 @@ public class AuthController extends BaseController
     @POST("/register")
     @CsrfProtect
     public String register(Request req, Response res) {
+
+        // Registration is only a bootstrap for the first admin account.
+        // Without this check anyone could POST here and get a logged-in session.
+        if (hasUsers()) { res.redirect("/login"); halt(); }
 
         String username = req.queryParams("username");
         String password = req.queryParams("password");
@@ -100,7 +112,11 @@ public class AuthController extends BaseController
             ));
         }
 
-        userRepository.create(username, Auth.hashPassword(password));
+        synchronized (REGISTER_LOCK)
+        {
+            if (hasUsers()) { res.redirect("/login"); halt(); }
+            userRepository.create(username, Auth.hashPassword(password));
+        }
 
         Auth.login(username, password);
         res.redirect("/");

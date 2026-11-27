@@ -25,35 +25,35 @@
         <form live:submit="create" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div>
                 <label class="block text-[11px] text-zinc-400 mb-1">SLUG *</label>
-                <input type="text" live:model="slug" live:debounce="300" value="{{ slug }}" placeholder="site" class="input w-full text-xs px-3 py-2 bg-zinc-950 text-white border border-zinc-800" />
+                <input type="text" live:model="slug" live:debounce="1000" value="{{ slug }}" placeholder="site" class="input w-full text-xs px-3 py-2 bg-zinc-950 text-white border border-zinc-800" />
             </div>
             <div>
                 <label class="block text-[11px] text-zinc-400 mb-1">NAME *</label>
-                <input type="text" live:model="name" live:debounce="300" value="{{ name }}" placeholder="My Site" class="input w-full text-xs px-3 py-2 bg-zinc-950 text-white border border-zinc-800" />
+                <input type="text" live:model="name" live:debounce="1000" value="{{ name }}" placeholder="My Site" class="input w-full text-xs px-3 py-2 bg-zinc-950 text-white border border-zinc-800" />
             </div>
             <div class="sm:col-span-2">
                 <label class="block text-[11px] text-zinc-400 mb-1">REPO URL *</label>
-                <input type="text" live:model="repoUrl" live:debounce="300" value="{{ repoUrl }}" placeholder="https://github.com/..." class="input w-full text-xs px-3 py-2 bg-zinc-950 text-white border border-zinc-800" />
+                <input type="text" live:model="repoUrl" live:debounce="1000" value="{{ repoUrl }}" placeholder="https://github.com/..." class="input w-full text-xs px-3 py-2 bg-zinc-950 text-white border border-zinc-800" />
             </div>
             <div>
                 <label class="block text-[11px] text-zinc-400 mb-1">BRANCH</label>
-                <input type="text" live:model="branch" live:debounce="300" value="{{ branch }}" class="input w-full text-xs px-3 py-2 bg-zinc-950 text-white border border-zinc-800" />
+                <input type="text" live:model="branch" live:debounce="1000" value="{{ branch }}" class="input w-full text-xs px-3 py-2 bg-zinc-950 text-white border border-zinc-800" />
             </div>
             <div>
                 <label class="block text-[11px] text-zinc-400 mb-1">DOCKERFILE</label>
-                <input type="text" live:model="dockerfilePath" live:debounce="300" value="{{ dockerfilePath }}" class="input w-full text-xs px-3 py-2 bg-zinc-950 text-white border border-zinc-800" />
+                <input type="text" live:model="dockerfilePath" live:debounce="1000" value="{{ dockerfilePath }}" class="input w-full text-xs px-3 py-2 bg-zinc-950 text-white border border-zinc-800" />
             </div>
             <div>
                 <label class="block text-[11px] text-zinc-400 mb-1">CONTEXT</label>
-                <input type="text" live:model="contextPath" live:debounce="300" value="{{ contextPath }}" class="input w-full text-xs px-3 py-2 bg-zinc-950 text-white border border-zinc-800" />
+                <input type="text" live:model="contextPath" live:debounce="1000" value="{{ contextPath }}" class="input w-full text-xs px-3 py-2 bg-zinc-950 text-white border border-zinc-800" />
             </div>
             <div>
                 <label class="block text-[11px] text-zinc-400 mb-1">INTERNAL PORT</label>
-                <input type="text" live:model="internalPort" live:debounce="300" value="{{ internalPort }}" class="input w-full text-xs px-3 py-2 bg-zinc-950 text-white border border-zinc-800" />
+                <input type="text" live:model="internalPort" live:debounce="1000" value="{{ internalPort }}" class="input w-full text-xs px-3 py-2 bg-zinc-950 text-white border border-zinc-800" />
             </div>
             <div class="sm:col-span-2">
                 <label class="block text-[11px] text-zinc-400 mb-1">SUBDOMAIN</label>
-                <input type="text" live:model="subdomain" live:debounce="300" value="{{ subdomain }}" placeholder="auto: slug.localhost" class="input w-full text-xs px-3 py-2 bg-zinc-950 text-white border border-zinc-800" />
+                <input type="text" live:model="subdomain" live:debounce="1000" value="{{ subdomain }}" placeholder="auto: slug.localhost" class="input w-full text-xs px-3 py-2 bg-zinc-950 text-white border border-zinc-800" />
             </div>
             <div class="sm:col-span-2 flex items-end justify-end gap-2">
                 <button type="button" live:click="toggleCreate" class="border border-zinc-800 hover:border-zinc-600 text-zinc-300 text-xs font-bold px-3.5 py-2 transition-colors">CANCEL</button>

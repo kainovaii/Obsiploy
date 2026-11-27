@@ -6,6 +6,7 @@ import com.obsidian.core.http.controller.annotations.Controller;
 import com.obsidian.core.routing.methods.DELETE;
 import com.obsidian.core.routing.methods.GET;
 import com.obsidian.core.routing.methods.POST;
+import com.obsidian.core.routing.methods.PUT;
 import com.obsidian.core.security.role.HasRole;
 import com.obsidian.core.security.user.RequireLogin;
 import fr.kainovaii.obsideploy.app.deployment.DeploymentEngine;
@@ -14,7 +15,9 @@ import fr.kainovaii.obsideploy.app.deployment.monitor.ContainerMetricsSnapshot;
 import fr.kainovaii.obsideploy.app.http.Json;
 import fr.kainovaii.obsideploy.app.models.App;
 import fr.kainovaii.obsideploy.app.models.Deployment;
+import fr.kainovaii.obsideploy.app.services.AppService;
 import fr.kainovaii.obsideploy.app.repository.AppRepository;
+import fr.kainovaii.obsideploy.app.services.AppEnvService;
 import spark.Request;
 import spark.Response;
 
@@ -29,13 +32,12 @@ import java.util.NoSuchElementException;
 public class AppController extends BaseController
 {
     private final AppRepository appRepository = new AppRepository();
+    private final AppEnvService envService = new AppEnvService();
 
     private DeploymentEngine engine()
     {
         return DeploymentRuntimeHolder.get().deploymentEngine();
     }
-
-    // ───────────────────────── CRUD ─────────────────────────
 
     @GET(value = "/api/apps", name = "apps.index")
     private Object index(Request req, Response res)
@@ -63,9 +65,9 @@ public class AppController extends BaseController
         {
             return Json.send(res, 400, Map.of("error", "'slug' must be lowercase letters, digits and dashes"));
         }
-        if (repoUrl.startsWith("-"))
+        if (!AppService.isValidRepoUrl(repoUrl))
         {
-            return Json.send(res, 400, Map.of("error", "Invalid 'repo_url'"));
+            return Json.send(res, 400, Map.of("error", "Invalid 'repo_url': use an https://, http://, ssh:// or git@host:path URL"));
         }
 
         String branch = orDefault(str(body, "branch"), "main");
@@ -96,8 +98,6 @@ public class AppController extends BaseController
         }
         return Json.send(res, 200, Map.of("slug", slug, "deleted", true));
     }
-
-    // ───────────────────────── Deploy / container ─────────────────────────
 
     @POST(value = "/api/apps/:slug/deploy", name = "apps.deploy")
     private Object deploy(Request req, Response res)
@@ -162,7 +162,51 @@ public class AppController extends BaseController
         return Json.send(res, 200, snapshot);
     }
 
-    // ───────────────────────── Helpers ─────────────────────────
+    /** Names only: values are never returned. */
+    @GET(value = "/api/apps/:slug/env", name = "apps.env.index")
+    private Object envIndex(Request req, Response res)
+    {
+        String slug = req.params(":slug");
+        List<String> names = envService.listNames(slug);
+        if (names == null)
+        {
+            return Json.send(res, 404, Map.of("error", "App not found"));
+        }
+        return Json.send(res, 200, Map.of("slug", slug, "keys", names));
+    }
+
+    /** Body: {"value": "..."}. Takes effect on the next deploy. */
+    @PUT(value = "/api/apps/:slug/env/:name", name = "apps.env.set")
+    private Object envSet(Request req, Response res)
+    {
+        String slug = req.params(":slug");
+        String name = req.params(":name");
+        Object value = parseBody(req.body()).get("value");
+        try
+        {
+            if (!envService.set(slug, name, value == null ? "" : String.valueOf(value)))
+            {
+                return Json.send(res, 404, Map.of("error", "App not found"));
+            }
+            return Json.send(res, 200, Map.of("slug", slug, "key", name, "saved", true, "appliesOn", "next deploy"));
+        }
+        catch (IllegalArgumentException e)
+        {
+            return Json.send(res, 400, Map.of("error", e.getMessage()));
+        }
+    }
+
+    @DELETE(value = "/api/apps/:slug/env/:name", name = "apps.env.delete")
+    private Object envDelete(Request req, Response res)
+    {
+        String slug = req.params(":slug");
+        String name = req.params(":name");
+        if (!envService.remove(slug, name))
+        {
+            return Json.send(res, 404, Map.of("error", "Variable not found"));
+        }
+        return Json.send(res, 200, Map.of("slug", slug, "key", name, "deleted", true, "appliesOn", "next deploy"));
+    }
 
     private Map<String, Object> toPayload(App app)
     {
@@ -210,7 +254,6 @@ public class AppController extends BaseController
         return null;
     }
 
-    /** First non-blank string value among the given keys, trimmed, or null. */
     private String str(Map<String, Object> body, String... keys)
     {
         Object val = first(body, keys);

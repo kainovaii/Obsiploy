@@ -1,4 +1,4 @@
-package fr.kainovaii.obsideploy.app.websockets;
+package fr.kainovaii.obsideploy.app.http.websockets;
 
 import com.google.gson.Gson;
 import com.obsidian.core.routing.methods.WebSocket;

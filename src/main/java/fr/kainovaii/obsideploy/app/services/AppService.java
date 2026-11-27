@@ -45,9 +45,9 @@ public class AppService
         {
             throw new IllegalArgumentException("'slug' must be lowercase letters, digits and dashes");
         }
-        if (repoUrl.startsWith("-"))
+        if (!isValidRepoUrl(repoUrl))
         {
-            throw new IllegalArgumentException("Invalid 'repo_url'");
+            throw new IllegalArgumentException("Invalid 'repo_url': use an https://, http://, ssh:// or git@host:path URL");
         }
 
         String finalSlug = slug;
@@ -67,6 +67,20 @@ public class AppService
         return DB.withTransaction(() -> appRepository.create(
                 finalSlug, finalName, finalRepo, finalBranch, finalDockerfile, finalContext, finalPort, finalSubdomain
         ));
+    }
+
+    /**
+     * Only plain network remotes are accepted: this blocks local paths, file:// and git's
+     * "ext::" transport (which runs arbitrary commands), and anything that looks like an option.
+     */
+    public static boolean isValidRepoUrl(String url)
+    {
+        if (url == null || url.startsWith("-") || url.chars().anyMatch(c -> c <= ' ' || c == 127))
+        {
+            return false;
+        }
+        return url.matches("(?i)(https?|ssh|git)://[^/]+/.+")
+                || url.matches("[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[^:].*");
     }
 
     private static String blankToNull(String s)

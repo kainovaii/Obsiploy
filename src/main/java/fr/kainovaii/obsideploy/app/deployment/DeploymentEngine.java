@@ -2,9 +2,11 @@ package fr.kainovaii.obsideploy.app.deployment;
 
 import com.obsidian.core.database.DB;
 import fr.kainovaii.obsideploy.app.deployment.routing.RouteController;
+import fr.kainovaii.obsideploy.app.deployment.runtime.CliContainerRuntime;
 import fr.kainovaii.obsideploy.app.deployment.runtime.ContainerRuntime;
 import fr.kainovaii.obsideploy.app.models.App;
 import fr.kainovaii.obsideploy.app.models.Deployment;
+import fr.kainovaii.obsideploy.app.repository.AppEnvRepository;
 import fr.kainovaii.obsideploy.app.repository.AppRepository;
 import fr.kainovaii.obsideploy.app.repository.DeploymentRepository;
 
@@ -26,6 +28,7 @@ public class DeploymentEngine
 {
     private final AppRepository appRepository;
     private final DeploymentRepository deploymentRepository;
+    private final AppEnvRepository appEnvRepository = new AppEnvRepository();
     private final ContainerRuntime runtime;
     private final RouteController routeController;
     private final Path workDir;
@@ -52,8 +55,6 @@ public class DeploymentEngine
         this.events = events != null ? events : DeploymentEvents.noop();
     }
 
-    // ───────────────────────── Queries ─────────────────────────
-
     public Deployment findByJobId(String jobId)
     {
         return DB.withConnection(() -> deploymentRepository.findByJobId(jobId));
@@ -76,7 +77,6 @@ public class DeploymentEngine
         });
     }
 
-    /** @throws NoSuchElementException if the app doesn't exist or has no active container */
     public List<String> containerLogs(String appSlug, int tail) throws Exception
     {
         App app = DB.withConnection(() -> appRepository.findBySlug(appSlug));
@@ -94,7 +94,132 @@ public class DeploymentEngine
         return runtime.containerLogs(containerId.trim(), tail);
     }
 
-    // ───────────────────────── Commands ─────────────────────────
+    public void restartAppContainer(String appSlug) throws Exception
+    {
+        App app = DB.withConnection(() -> appRepository.findBySlug(appSlug));
+        if (app == null)
+        {
+            throw new NoSuchElementException("App not found: " + appSlug);
+        }
+        String containerId = app.getActiveContainerId();
+        if (containerId == null || containerId.isBlank())
+        {
+            throw new IllegalStateException("No active container for app: " + appSlug);
+        }
+
+        ReentrantLock lock = appLocks.computeIfAbsent(appSlug, k -> new ReentrantLock());
+        lock.lock();
+        try
+        {
+            if (runtime instanceof CliContainerRuntime cli)
+            {
+                cli.restartContainer(containerId.trim());
+            }
+            else
+            {
+                throw new UnsupportedOperationException("Restart not supported by runtime");
+            }
+        }
+        finally
+        {
+            lock.unlock();
+        }
+    }
+
+    public void updateAppAndRecreateContainer(
+            String appSlug,
+            String name,
+            String branch,
+            String dockerfilePath,
+            String contextPath,
+            int internalPort,
+            String subdomain,
+            boolean recreateActiveContainer
+    ) throws Exception {
+        if (internalPort < 1 || internalPort > 65535)
+        {
+            throw new IllegalArgumentException("Invalid port: " + internalPort);
+        }
+
+        ReentrantLock lock = appLocks.computeIfAbsent(appSlug, k -> new ReentrantLock());
+        lock.lock();
+        try
+        {
+            App updated = DB.withTransaction(() -> {
+                App app = appRepository.findBySlug(appSlug);
+                if (app == null)
+                {
+                    throw new NoSuchElementException("App not found: " + appSlug);
+                }
+                String cleanName = (name == null || name.isBlank()) ? app.getName() : name.trim();
+                String cleanBranch = (branch == null || branch.isBlank()) ? "main" : branch.trim();
+                String cleanDockerfile = (dockerfilePath == null || dockerfilePath.isBlank()) ? "Dockerfile" : dockerfilePath.trim();
+                String cleanContext = (contextPath == null || contextPath.isBlank()) ? "." : contextPath.trim();
+                String cleanSubdomain = (subdomain == null || subdomain.isBlank()) ? appSlug + ".localhost" : subdomain.trim();
+
+                appRepository.updateConfig(
+                        app.getId(), cleanName, cleanBranch, cleanDockerfile, cleanContext, internalPort, cleanSubdomain
+                );
+                return appRepository.findBySlug(appSlug);
+            });
+
+            String oldContainerId = updated.getActiveContainerId();
+            if (!recreateActiveContainer || oldContainerId == null || oldContainerId.isBlank())
+            {
+                return;
+            }
+
+            if (!(runtime instanceof CliContainerRuntime cli))
+            {
+                throw new UnsupportedOperationException("Recreate not supported by runtime");
+            }
+
+            String imageTag = cli.resolveContainerImage(oldContainerId.trim());
+            if (imageTag.isEmpty())
+            {
+                throw new IllegalStateException("Unable to inspect image of container " + oldContainerId);
+            }
+
+            Map<String, String> env = DB.withConnection(() -> appEnvRepository.loadAsMap(updated.getId()));
+            String jobId = UUID.randomUUID().toString().substring(0, 8);
+            String containerName = "paas-" + updated.getSlug() + "-" + jobId;
+            Map<String, String> labels = Map.of(
+                    "paas.managed", "true",
+                    "paas.app", updated.getSlug(),
+                    "paas.deployment", jobId
+            );
+
+            String newContainerId = runtime.runContainer(
+                    containerName, imageTag, dockerNetwork, internalPort, env, labels
+            );
+
+            if (!runtime.isHealthy(newContainerId, internalPort))
+            {
+                runtime.stopAndRemove(newContainerId);
+                throw new IllegalStateException("Healthcheck failed on new container " + newContainerId);
+            }
+
+            if (!PortMode.enabled())
+            {
+                routeController.bindRoute(updated.getSlug(), updated.getSubdomain(), containerName, internalPort);
+            }
+
+            DB.withTransaction(() -> {
+                App current = appRepository.findBySlug(appSlug);
+                if (current != null)
+                {
+                    appRepository.updateActiveContainerId(current.getId(), newContainerId);
+                }
+                return null;
+            });
+
+            runtime.stopAndRemove(oldContainerId.trim());
+        }
+        finally
+        {
+            lock.unlock();
+        }
+    }
 
     public Deployment enqueueDeployment(String appSlug)
     {
@@ -190,6 +315,7 @@ public class DeploymentEngine
 
             DB.withTransaction(() -> {
                 deploymentRepository.deleteByAppId(app.getId());
+                appEnvRepository.deleteByAppId(app.getId());
                 app.delete();
                 return null;
             });
@@ -200,8 +326,6 @@ public class DeploymentEngine
         }
         return true;
     }
-
-    // ───────────────────────── Pipeline ─────────────────────────
 
     private void runSafely(String appSlug, String jobId)
     {
@@ -224,7 +348,11 @@ public class DeploymentEngine
 
     private void executeDeployment(String appSlug, String jobId)
     {
-        AppSpec spec = DB.withConnection(() -> AppSpec.fromModel(appRepository.findBySlug(appSlug), Map.of()));
+        AppSpec spec = DB.withConnection(() -> {
+            App app = appRepository.findBySlug(appSlug);
+            Map<String, String> env = app != null ? appEnvRepository.loadAsMap(app.getId()) : Map.of();
+            return AppSpec.fromModel(app, env);
+        });
 
         if (spec == null)
         {
@@ -307,8 +435,6 @@ public class DeploymentEngine
             deleteQuietly(buildDir);
         }
     }
-
-    // ───────────────────────── Helpers ─────────────────────────
 
     private void setStatus(String jobId, DeploymentStatus status, String containerId)
     {

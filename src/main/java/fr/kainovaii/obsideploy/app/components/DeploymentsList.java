@@ -103,8 +103,8 @@ public class DeploymentsList extends LiveComponent
     private Deployment find(int id)
     {
         return engine().findAll().stream()
-                .filter(d -> String.valueOf(d.getId()).equals(String.valueOf(id)))
-                .findFirst()
-                .orElse(null);
+            .filter(d -> String.valueOf(d.getId()).equals(String.valueOf(id)))
+            .findFirst()
+            .orElse(null);
     }
 }

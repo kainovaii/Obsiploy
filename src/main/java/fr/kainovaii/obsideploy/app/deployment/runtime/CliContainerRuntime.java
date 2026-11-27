@@ -3,10 +3,14 @@ package fr.kainovaii.obsideploy.app.deployment.runtime;
 import fr.kainovaii.obsideploy.app.deployment.monitor.ContainerMetricsSnapshot;
 
 import java.io.BufferedReader;
+import java.io.IOException;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -62,13 +66,13 @@ public class CliContainerRuntime implements ContainerRuntime
             cmd.add(String.valueOf(internalPort)); // host port picked by Docker
         }
 
-        if (envVars != null)
+        // Passed through a private temp file rather than "-e K=V" so secrets don't show up in `ps`
+        Path envFile = null;
+        if (envVars != null && !envVars.isEmpty())
         {
-            for (Map.Entry<String, String> entry : envVars.entrySet())
-            {
-                cmd.add("-e");
-                cmd.add(entry.getKey() + "=" + entry.getValue());
-            }
+            envFile = writeEnvFile(envVars);
+            cmd.add("--env-file");
+            cmd.add(envFile.toAbsolutePath().toString());
         }
 
         if (labels != null)
@@ -82,12 +86,71 @@ public class CliContainerRuntime implements ContainerRuntime
 
         cmd.add(imageTag);
 
-        String containerId = captureSingleOutput(cmd, 60).trim();
+        String containerId;
+        try
+        {
+            containerId = captureSingleOutput(cmd, 60).trim();
+        }
+        finally
+        {
+            if (envFile != null)
+            {
+                try
+                {
+                    Files.deleteIfExists(envFile);
+                }
+                catch (IOException ignored)
+                {
+                }
+            }
+        }
         if (containerId.isEmpty())
         {
             throw new IllegalStateException("Docker run did not return a container ID");
         }
         return containerId;
+    }
+
+    public void restartContainer(String containerId) throws Exception
+    {
+        if (containerId == null || containerId.isBlank())
+        {
+            throw new IllegalArgumentException("Container ID is required");
+        }
+        runCommand(List.of("docker", "restart", containerId.trim()), null, line -> {}, 30);
+    }
+
+    public String resolveContainerImage(String containerId) throws Exception
+    {
+        if (containerId == null || containerId.isBlank())
+        {
+            throw new IllegalArgumentException("Container ID is required");
+        }
+        return captureSingleOutput(
+                List.of("docker", "inspect", "-f", "{{.Config.Image}}", containerId.trim()), 15
+        ).trim();
+    }
+
+    private Path writeEnvFile(Map<String, String> envVars) throws IOException
+    {
+        Path file;
+        try
+        {
+            file = Files.createTempFile("obsideploy-env-", ".env",
+                    PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+        }
+        catch (UnsupportedOperationException e)
+        {
+            file = Files.createTempFile("obsideploy-env-", ".env"); // non-POSIX filesystem
+        }
+
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, String> entry : envVars.entrySet())
+        {
+            sb.append(entry.getKey()).append('=').append(entry.getValue()).append('\n');
+        }
+        Files.writeString(file, sb.toString(), StandardCharsets.UTF_8);
+        return file;
     }
 
     @Override
@@ -221,12 +284,6 @@ public class CliContainerRuntime implements ContainerRuntime
         );
     }
 
-    // ───────────────────────── Process helpers ─────────────────────────
-
-    /**
-     * Runs a command, streaming merged stdout/stderr line by line.
-     * A watchdog thread enforces the timeout even if the process blocks without output.
-     */
     private void runCommand(List<String> command, Path workingDir, Consumer<String> logLine, int timeoutSeconds) throws Exception
     {
         ProcessBuilder pb = new ProcessBuilder(command);
@@ -288,8 +345,6 @@ public class CliContainerRuntime implements ContainerRuntime
         runCommand(command, null, line -> sb.append(line).append("\n"), timeoutSeconds);
         return sb.toString();
     }
-
-    // ───────────────────────── Parsing ─────────────────────────
 
     private int parseIntSafe(String value)
     {
