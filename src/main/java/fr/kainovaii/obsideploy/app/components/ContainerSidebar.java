@@ -4,6 +4,7 @@ import com.obsidian.core.livecomponents.*;
 import com.obsidian.core.livecomponents.annotations.Action;
 import com.obsidian.core.livecomponents.annotations.LiveComponentImpl;
 import com.obsidian.core.livecomponents.annotations.Prop;
+import com.obsidian.core.livecomponents.annotations.State;
 import com.obsidian.core.livecomponents.core.LiveComponent;
 import fr.kainovaii.obsideploy.app.deployment.DeploymentRuntimeHolder;
 import fr.kainovaii.obsideploy.app.deployment.PortMode;
@@ -11,10 +12,14 @@ import fr.kainovaii.obsideploy.app.deployment.monitor.ContainerMetricsSnapshot;
 import fr.kainovaii.obsideploy.app.models.App;
 import fr.kainovaii.obsideploy.app.services.AppService;
 
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 /** Sidebar of the container pages: app info, status, metrics and navigation (overview / edit / files). */
 @LiveComponentImpl
@@ -26,13 +31,65 @@ public class ContainerSidebar extends LiveComponent
     @Prop
     private String tab;
 
+    @State private String error = "";
+    @State private String notice = "";
+
     private final AppService appService = new AppService();
 
     @Action
     public void refresh()
     {
-        // re-render only
+        // re-render; the "restarted" notice disappears on the next poll
+        notice = "";
     }
+
+    /** docker restart on the active container: same image and config, no rebuild. */
+    @Action
+    public void restart()
+    {
+        App a = loadApp();
+        String containerId = a == null ? "" : nz(a.getActiveContainerId());
+        if (containerId.isEmpty())
+        {
+            error = "No active container to restart";
+            notice = "";
+            return;
+        }
+
+        try
+        {
+            Process p = new ProcessBuilder("docker", "restart", containerId).redirectErrorStream(true).start();
+            String out;
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8)))
+            {
+                out = r.lines().reduce("", (x, y) -> x + y + "\n").trim();
+            }
+            if (!p.waitFor(60, TimeUnit.SECONDS))
+            {
+                p.destroyForcibly();
+                error = "Restart timed out after 60s";
+                notice = "";
+                return;
+            }
+            if (p.exitValue() != 0)
+            {
+                error = "Restart failed: " + (out.isEmpty() ? "exit " + p.exitValue() : out);
+                notice = "";
+                return;
+            }
+            error = "";
+            notice = "Container restarted";
+        }
+        catch (Exception e)
+        {
+            error = "Restart failed: " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+            notice = "";
+        }
+    }
+
+    public String getError() { return error; }
+
+    public String getNotice() { return notice; }
 
     private App loadApp() { return appService.findBySlug(slug); }
 

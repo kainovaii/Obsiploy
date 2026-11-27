@@ -18,6 +18,7 @@ public interface ContainerRuntime
             String imageTag,
             String network,
             int internalPort,
+            int hostPort,
             Map<String, String> envVars,
             Map<String, String> labels
     ) throws Exception;
@@ -25,6 +26,12 @@ public interface ContainerRuntime
     boolean isHealthy(String containerId, int internalPort);
 
     void stopAndRemove(String containerId);
+
+    /** Stops (without removing) a container. */
+    void stopContainer(String containerId) throws Exception;
+
+    /** Starts a stopped container again. */
+    void startContainer(String containerId) throws Exception;
 
     List<String> containerLogs(String containerId, int tail) throws Exception;
 

@@ -11,11 +11,21 @@ public final class PortMode
 {
     private static final String MODE = envOr("ROUTE_MODE", "port");
     private static final boolean ENABLED = !("caddy".equalsIgnoreCase(MODE) || "network".equalsIgnoreCase(MODE));
+    private static final int PORT_BASE = intEnv("PORT_BASE", 20000);
     private static final String PUBLIC_HOST = envOr("PUBLIC_HOST", "localhost");
 
     private PortMode() {}
 
     public static boolean enabled() { return ENABLED; }
+
+    /** Stable host port for an app: PORT_BASE (default 20000) + app id. */
+    public static int fixedPort(int appId) { return PORT_BASE + appId; }
+
+    private static int intEnv(String key, int def)
+    {
+        try { return Integer.parseInt(System.getenv(key).trim()); }
+        catch (Exception e) { return def; }
+    }
 
     /** Host port published for this container, or null if unavailable. */
     public static String hostPort(String containerId, int internalPort)

@@ -50,6 +50,7 @@ public class CliContainerRuntime implements ContainerRuntime
             String imageTag,
             String network,
             int internalPort,
+            int hostPort,
             Map<String, String> envVars,
             Map<String, String> labels
     ) throws Exception {
@@ -63,7 +64,8 @@ public class CliContainerRuntime implements ContainerRuntime
         if (fr.kainovaii.obsideploy.app.deployment.PortMode.enabled())
         {
             cmd.add("-p");
-            cmd.add(String.valueOf(internalPort)); // host port picked by Docker
+            // fixed host port when given (stable across restarts), otherwise picked by Docker
+            cmd.add(hostPort > 0 ? hostPort + ":" + internalPort : String.valueOf(internalPort));
         }
 
         // Passed through a private temp file rather than "-e K=V" so secrets don't show up in `ps`
@@ -240,6 +242,18 @@ public class CliContainerRuntime implements ContainerRuntime
         catch (Exception ignored)
         {
         }
+    }
+
+    @Override
+    public void stopContainer(String containerId) throws Exception
+    {
+        runCommand(List.of("docker", "stop", containerId), null, line -> {}, 45);
+    }
+
+    @Override
+    public void startContainer(String containerId) throws Exception
+    {
+        runCommand(List.of("docker", "start", containerId), null, line -> {}, 30);
     }
 
     @Override

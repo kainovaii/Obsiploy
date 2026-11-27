@@ -189,36 +189,76 @@ public class DeploymentEngine
                     "paas.deployment", jobId
             );
 
-            String newContainerId = runtime.runContainer(
-                    containerName, imageTag, dockerNetwork, internalPort, env, labels
-            );
+            // Port mode: fixed host port per app. The old container must release it first;
+            // it is only stopped (not removed) so it can be started again if the new one fails.
+            int hostPort = hostPortFor(updated);
+            String previousId = oldContainerId.trim();
+            boolean previousStopped = false;
+            String createdId = null;
 
-            if (!runtime.isHealthy(newContainerId, internalPort))
+            try
             {
-                runtime.stopAndRemove(newContainerId);
-                throw new IllegalStateException("Healthcheck failed on new container " + newContainerId);
-            }
-
-            if (!PortMode.enabled())
-            {
-                routeController.bindRoute(updated.getSlug(), updated.getSubdomain(), containerName, internalPort);
-            }
-
-            DB.withTransaction(() -> {
-                App current = appRepository.findBySlug(appSlug);
-                if (current != null)
+                if (hostPort > 0)
                 {
-                    appRepository.updateActiveContainerId(current.getId(), newContainerId);
+                    runtime.stopContainer(previousId);
+                    previousStopped = true;
                 }
-                return null;
-            });
 
-            runtime.stopAndRemove(oldContainerId.trim());
+                createdId = runtime.runContainer(
+                        containerName, imageTag, dockerNetwork, internalPort, hostPort, env, labels
+                );
+
+                if (!runtime.isHealthy(createdId, internalPort))
+                {
+                    throw new IllegalStateException("Healthcheck failed on new container " + createdId);
+                }
+
+                if (!PortMode.enabled())
+                {
+                    routeController.bindRoute(updated.getSlug(), updated.getSubdomain(), containerName, internalPort);
+                }
+
+                String newContainerId = createdId;
+                DB.withTransaction(() -> {
+                    App current = appRepository.findBySlug(appSlug);
+                    if (current != null)
+                    {
+                        appRepository.updateActiveContainerId(current.getId(), newContainerId);
+                    }
+                    return null;
+                });
+
+                runtime.stopAndRemove(previousId);
+            }
+            catch (Exception ex)
+            {
+                if (createdId != null)
+                {
+                    runtime.stopAndRemove(createdId);
+                }
+                if (previousStopped)
+                {
+                    try
+                    {
+                        runtime.startContainer(previousId);
+                    }
+                    catch (Exception ignored)
+                    {
+                    }
+                }
+                throw ex;
+            }
         }
         finally
         {
             lock.unlock();
         }
+    }
+
+    /** Fixed host port for an app in port mode (PORT_BASE + app id), 0 otherwise. */
+    private int hostPortFor(App app)
+    {
+        return PortMode.enabled() ? PortMode.fixedPort(Integer.parseInt(String.valueOf(app.getId()))) : 0;
     }
 
     public Deployment enqueueDeployment(String appSlug)
@@ -365,6 +405,8 @@ public class DeploymentEngine
         String containerName = "paas-" + spec.id() + "-" + jobId;
         Path buildDir = workDir.resolve(spec.id()).resolve(jobId);
         String newContainerId = null;
+        String previousContainerId = null;
+        boolean previousStopped = false;
 
         try
         {
@@ -389,8 +431,24 @@ public class DeploymentEngine
                     "paas.deployment", jobId
             );
 
+            // Port mode: fixed host port per app. The previous container must release it first,
+            // it is only stopped (not removed) so it can be started again if the new one fails.
+            int hostPort = 0;
+            if (PortMode.enabled())
+            {
+                App current = DB.withConnection(() -> appRepository.findBySlug(appSlug));
+                hostPort = hostPortFor(current);
+                previousContainerId = current.getActiveContainerId() == null ? null : current.getActiveContainerId().trim();
+                if (previousContainerId != null && !previousContainerId.isBlank())
+                {
+                    log(jobId, "Stopping previous container to free port " + hostPort);
+                    runtime.stopContainer(previousContainerId);
+                    previousStopped = true;
+                }
+            }
+
             newContainerId = runtime.runContainer(
-                    containerName, imageTag, dockerNetwork, spec.internalPort(), spec.envVars(), labels
+                    containerName, imageTag, dockerNetwork, spec.internalPort(), hostPort, spec.envVars(), labels
             );
 
             if (!runtime.isHealthy(newContainerId, spec.internalPort()))
@@ -427,6 +485,18 @@ public class DeploymentEngine
             if (newContainerId != null)
             {
                 runtime.stopAndRemove(newContainerId);
+            }
+            if (previousStopped && previousContainerId != null)
+            {
+                try
+                {
+                    runtime.startContainer(previousContainerId);
+                    log(jobId, "Rollback: previous container started again");
+                }
+                catch (Exception restoreEx)
+                {
+                    log(jobId, "Rollback failed: " + restoreEx.getMessage());
+                }
             }
             setStatus(jobId, DeploymentStatus.FAILED, newContainerId);
         }
