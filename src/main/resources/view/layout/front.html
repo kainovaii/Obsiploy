@@ -15,10 +15,12 @@
             <a href="/" class="text-xl font-bold text-white tracking-tight">
                 Obsidian_<span class="text-red-500 animate-blink">|</span>
             </a>
+            {% if isLogged %}
             <nav class="flex items-center gap-4 text-xs">
                 <a href="/apps" class="text-zinc-400 hover:text-white transition-colors uppercase tracking-widest">Apps</a>
                 <a href="/deployments" class="text-zinc-400 hover:text-white transition-colors uppercase tracking-widest">Deployments</a>
             </nav>
+            {% endif %}
         </div>
 
         <div class="flex items-center gap-4 text-xs">
