@@ -1,0 +1,91 @@
+{% extends "view/layout/front.html" %}
+{% block title %}Admin — Users — Obsidian{% endblock %}
+
+{% block content %}
+<div class="flex flex-col lg:flex-row gap-6">
+    <aside class="lg:w-72 lg:shrink-0 space-y-4">
+        <section class="bg-zinc-950 border border-zinc-900 p-5">
+            <div class="flex items-center gap-2">
+                <span class="{% if healthy %}text-emerald-400{% else %}text-red-500{% endif %} text-xs">●</span>
+                <h1 class="text-lg font-bold text-white tracking-tight">Admin Console</h1>
+            </div>
+            <div class="text-xs text-zinc-500 font-mono mt-1">{{ host }}</div>
+            <a href="/apps" class="block mt-4 text-center border border-zinc-800 hover:border-zinc-600 text-zinc-300 hover:text-white text-xs font-bold px-3.5 py-2 transition-colors tracking-wide">← BACK TO APPS</a>
+        </section>
+
+        <nav class="bg-zinc-950 border border-zinc-900 text-xs">
+            <a href="/admin" class="block px-5 py-3 border-b border-zinc-900 text-zinc-400 hover:text-white">Overview</a>
+            <a href="/admin/users" class="block px-5 py-3 border-b border-zinc-900 text-white bg-black">Users &amp; Roles</a>
+            <a href="/admin/settings" class="block px-5 py-3 text-zinc-400 hover:text-white">System</a>
+        </nav>
+    </aside>
+
+    <div class="flex-1 min-w-0 space-y-6">
+        <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+            <div>
+                <h2 class="text-2xl font-bold text-white tracking-tight">Users &amp; Roles</h2>
+                <p class="text-xs text-zinc-600 mt-1">{{ users | length }} account(s) registered</p>
+            </div>
+
+            <form method="GET" action="/admin/users" class="flex items-center gap-2">
+                {{ csrf_field() | raw }}
+                <input type="text" name="q" value="{{ search }}" placeholder="Filter user..." class="input text-xs px-3 py-2 bg-zinc-950 text-white border border-zinc-800 focus:border-red-500 outline-none font-mono" />
+                <button type="submit" class="border border-zinc-800 hover:border-zinc-600 text-zinc-400 hover:text-white text-xs px-3.5 py-2 transition-colors">FILTER</button>
+            </form>
+        </div>
+
+        {% if error %}<div class="bg-red-950/30 border border-red-500/30 px-4 py-3 text-xs text-red-400">{{ error }}</div>{% endif %}
+        {% if notice %}<div class="bg-emerald-950/30 border border-emerald-900 px-4 py-3 text-xs text-emerald-400">{{ notice }}</div>{% endif %}
+
+        <!-- Create User -->
+        <form method="POST" action="/admin/users" class="bg-zinc-950 border border-zinc-900 p-5">
+            {{ csrf_field() | raw }}
+            <div class="text-xs text-zinc-500 uppercase tracking-widest mb-4">Create User</div>
+            <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <input type="text" name="username" required placeholder="username" autocomplete="off" class="input text-xs px-3 py-2 bg-black text-white border border-zinc-800 focus:border-red-500 outline-none font-mono" />
+                <input type="password" name="password" required placeholder="password" autocomplete="new-password" class="input text-xs px-3 py-2 bg-black text-white border border-zinc-800 focus:border-red-500 outline-none font-mono" />
+                <select name="role" class="input text-xs px-3 py-2 bg-black text-zinc-300 border border-zinc-800 focus:border-red-500 outline-none font-mono">
+                    <option value="USER">USER</option>
+                    <option value="ADMIN">ADMIN</option>
+                </select>
+                <button type="submit" class="bg-red-500 hover:bg-red-600 text-black text-xs font-bold px-4 py-2 transition-colors">+ CREATE</button>
+            </div>
+        </form>
+
+        <!-- Users Table -->
+        <div class="bg-zinc-950 border border-zinc-900">
+            <div class="hidden sm:grid grid-cols-12 gap-4 px-5 py-3 border-b border-zinc-900 text-[11px] text-zinc-600 uppercase tracking-widest">
+                <div class="col-span-5">User</div>
+                <div class="col-span-5">Role</div>
+                <div class="col-span-2 text-right">Actions</div>
+            </div>
+
+            {% for u in users %}
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 sm:gap-4 items-center px-5 py-3.5 border-b border-zinc-900 last:border-b-0 hover:bg-black transition-colors text-xs">
+                <div class="sm:col-span-5 font-bold text-white font-mono truncate">{{ u.username }}{% if u.self %} <span class="text-zinc-600 font-normal">(you)</span>{% endif %}</div>
+                <div class="sm:col-span-5">
+                    <span class="inline-flex items-center text-[10px] uppercase tracking-wider border px-2 py-0.5 font-mono
+                        {% if u.role == 'ADMIN' %}text-red-400 border-red-500/30 bg-red-950/20{% else %}text-zinc-400 border-zinc-800{% endif %}">
+                        {{ u.role }}
+                    </span>
+                </div>
+                <div class="sm:col-span-2 flex items-center sm:justify-end gap-2">
+                    <form method="POST" action="/admin/users/{{ u.id }}/role">
+                        {{ csrf_field() | raw }}
+                        <button type="submit" class="border border-zinc-800 hover:border-zinc-600 text-zinc-400 hover:text-white px-2.5 py-1 transition-colors">
+                            {% if u.role == 'ADMIN' %}DEMOTE{% else %}PROMOTE{% endif %}
+                        </button>
+                    </form>
+                    <form method="POST" action="/admin/users/{{ u.id }}/delete" onsubmit="return confirm('Delete user {{ u.username }}?')">
+                        {{ csrf_field() | raw }}
+                        <button type="submit" class="border border-red-500/40 hover:bg-red-500 hover:text-black text-red-400 font-bold px-2.5 py-1 transition-colors">DELETE</button>
+                    </form>
+                </div>
+            </div>
+            {% else %}
+            <div class="px-5 py-12 text-center text-xs text-zinc-600">No users found.</div>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+{% endblock %}

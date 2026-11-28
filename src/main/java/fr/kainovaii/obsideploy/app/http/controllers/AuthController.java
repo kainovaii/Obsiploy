@@ -1,5 +1,6 @@
 package fr.kainovaii.obsideploy.app.http.controllers;
 
+import fr.kainovaii.obsideploy.app.models.User;
 import fr.kainovaii.obsideploy.app.repository.UserRepository;
 import com.obsidian.core.di.annotations.Inject;
 import com.obsidian.core.http.controller.BaseController;
@@ -115,7 +116,10 @@ public class AuthController extends BaseController
         synchronized (REGISTER_LOCK)
         {
             if (hasUsers()) { res.redirect("/login"); halt(); }
-            userRepository.create(username, Auth.hashPassword(password));
+            // First account = bootstrap admin, otherwise /admin would be unreachable.
+            User first = userRepository.create(username, Auth.hashPassword(password));
+            first.set("role", "ADMIN");
+            first.saveIt();
         }
 
         Auth.login(username, password);

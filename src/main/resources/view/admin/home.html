@@ -1,0 +1,117 @@
+{% extends "view/layout/front.html" %}
+{% block title %}Admin — Overview — Obsidian{% endblock %}
+
+{% block content %}
+<div class="flex flex-col lg:flex-row gap-6">
+    <aside class="lg:w-72 lg:shrink-0 space-y-4">
+        <section class="bg-zinc-950 border border-zinc-900 p-5">
+            <div class="flex items-center gap-2">
+                <span class="{% if healthy %}text-emerald-400{% else %}text-red-500{% endif %} text-xs">●</span>
+                <h1 class="text-lg font-bold text-white tracking-tight">Admin Console</h1>
+            </div>
+            <div class="text-xs text-zinc-500 font-mono mt-1">{{ host }}</div>
+            <a href="/apps" class="block mt-4 text-center border border-zinc-800 hover:border-zinc-600 text-zinc-300 hover:text-white text-xs font-bold px-3.5 py-2 transition-colors tracking-wide">← BACK TO APPS</a>
+        </section>
+
+        <nav class="bg-zinc-950 border border-zinc-900 text-xs">
+            <a href="/admin" class="block px-5 py-3 border-b border-zinc-900 text-white bg-black">Overview</a>
+            <a href="/admin/users" class="block px-5 py-3 border-b border-zinc-900 text-zinc-400 hover:text-white">Users &amp; Roles</a>
+            <a href="/admin/settings" class="block px-5 py-3 text-zinc-400 hover:text-white">System</a>
+        </nav>
+
+        <section class="bg-zinc-950 border border-zinc-900 p-5 text-xs space-y-3">
+            <div class="text-zinc-500 uppercase tracking-widest">Daemon Status</div>
+            <div class="flex items-center justify-between gap-3">
+                <span class="text-zinc-600">Docker</span>
+                <span class="{% if dockerOk %}text-emerald-400{% else %}text-red-400{% endif %} font-mono">{{ dockerStatus }}</span>
+            </div>
+            <div class="flex items-center justify-between gap-3">
+                <span class="text-zinc-600">Caddy Proxy</span>
+                <span class="{% if caddyOk %}text-emerald-400{% else %}text-red-400{% endif %} font-mono">{{ caddyStatus }}</span>
+            </div>
+            <div class="flex items-center justify-between gap-3">
+                <span class="text-zinc-600">Uptime</span>
+                <span class="text-white font-mono">{{ uptime }}</span>
+            </div>
+        </section>
+    </aside>
+
+    <div class="flex-1 min-w-0 space-y-6">
+        <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+            <div>
+                <h2 class="text-2xl font-bold text-white tracking-tight">System Overview</h2>
+                <p class="text-xs text-zinc-600 mt-1">Cluster health, active containers and recent platform events</p>
+            </div>
+            <a href="/admin" class="border border-zinc-800 hover:border-zinc-600 text-zinc-400 hover:text-white text-xs px-3.5 py-2 transition-colors">REFRESH</a>
+        </div>
+
+        {% if error %}<div class="bg-red-950/30 border border-red-500/30 px-4 py-3 text-xs text-red-400">{{ error }}</div>{% endif %}
+        {% if notice %}<div class="bg-emerald-950/30 border border-emerald-900 px-4 py-3 text-xs text-emerald-400">{{ notice }}</div>{% endif %}
+
+        <!-- KPIs -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-px bg-zinc-900 border border-zinc-900">
+            <div class="bg-zinc-950 px-5 py-4">
+                <p class="text-[11px] text-zinc-600 uppercase tracking-widest mb-1">Total Apps</p>
+                <p class="text-xl font-bold text-white font-mono">{{ stats.totalApps }}</p>
+                <p class="text-[11px] text-emerald-400 font-mono mt-1">{{ stats.runningContainers }} running</p>
+            </div>
+            <div class="bg-zinc-950 px-5 py-4">
+                <p class="text-[11px] text-zinc-600 uppercase tracking-widest mb-1">Users</p>
+                <p class="text-xl font-bold text-white font-mono">{{ stats.totalUsers }}</p>
+                <p class="text-[11px] text-zinc-500 font-mono mt-1">{{ stats.adminUsers }} admin(s)</p>
+            </div>
+            <div class="bg-zinc-950 px-5 py-4">
+                <p class="text-[11px] text-zinc-600 uppercase tracking-widest mb-1">CPU Load</p>
+                <p class="text-xl font-bold text-white font-mono">{{ stats.cpuUsage }}</p>
+                <p class="text-[11px] text-zinc-500 font-mono mt-1">{{ stats.cpuCores }} cores</p>
+            </div>
+            <div class="bg-zinc-950 px-5 py-4">
+                <p class="text-[11px] text-zinc-600 uppercase tracking-widest mb-1">Memory</p>
+                <p class="text-xl font-bold text-white font-mono">{{ stats.memUsed }}</p>
+                <p class="text-[11px] text-zinc-500 font-mono mt-1">of {{ stats.memTotal }}</p>
+            </div>
+        </div>
+
+        <!-- Managed Containers -->
+        <section class="bg-zinc-950 border border-zinc-900">
+            <div class="flex items-center justify-between px-5 py-4 border-b border-zinc-900">
+                <span class="text-xs text-zinc-500 uppercase tracking-widest">Managed Containers</span>
+                <span class="text-xs text-zinc-600 font-mono">{{ containers | length }} container(s)</span>
+            </div>
+
+            <div class="hidden sm:grid grid-cols-12 gap-4 px-5 py-3 border-b border-zinc-900 text-[11px] text-zinc-600 uppercase tracking-widest">
+                <div class="col-span-3">App</div>
+                <div class="col-span-3">Route</div>
+                <div class="col-span-2">Status</div>
+                <div class="col-span-2">CPU / RAM</div>
+                <div class="col-span-2 text-right">Actions</div>
+            </div>
+
+            {% for c in containers %}
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 sm:gap-4 items-center px-5 py-3.5 border-b border-zinc-900 last:border-b-0 hover:bg-black transition-colors text-xs">
+                <div class="sm:col-span-3 min-w-0">
+                    <a href="/apps/{{ c.slug }}/container" class="font-bold text-white hover:text-red-400 truncate block">{{ c.slug }}</a>
+                </div>
+                <div class="sm:col-span-3 font-mono text-zinc-400 truncate">{{ c.domain }}</div>
+                <div class="sm:col-span-2">
+                    <span class="inline-flex items-center gap-1.5 text-[10px] uppercase tracking-wider border px-2 py-0.5 font-mono
+                        {% if c.running %}text-emerald-400 border-emerald-900 bg-emerald-950/20{% else %}text-zinc-500 border-zinc-800{% endif %}">
+                        <span>●</span>{{ c.state }}
+                    </span>
+                </div>
+                <div class="sm:col-span-2 font-mono text-zinc-400">{{ c.cpu }} · {{ c.memory }}</div>
+                <div class="sm:col-span-2 flex items-center sm:justify-end gap-2">
+                    <a href="/apps/{{ c.slug }}/container" class="border border-zinc-800 hover:border-zinc-600 text-zinc-400 hover:text-white px-2.5 py-1 transition-colors">INSPECT</a>
+                    <form method="POST" action="/admin/containers/{{ c.id }}/stop" onsubmit="return confirm('Force stop {{ c.slug }}?')">
+                        <input type="hidden" name="_csrf" value="{{ csrfToken }}" />
+                        <button type="submit" class="border border-red-500/40 hover:bg-red-500 hover:text-black text-red-400 font-bold px-2.5 py-1 transition-colors">STOP</button>
+                    </form>
+                </div>
+            </div>
+            {% else %}
+            <div class="px-5 py-10 text-center text-xs text-zinc-600">No active containers running.</div>
+            {% endfor %}
+        </section>
+    </div>
+</div>
+{% endblock %}

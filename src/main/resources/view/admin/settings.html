@@ -1,0 +1,69 @@
+{% extends "view/layout/front.html" %}
+{% block title %}Admin — System — Obsidian{% endblock %}
+
+{% block content %}
+<div class="flex flex-col lg:flex-row gap-6">
+    <aside class="lg:w-72 lg:shrink-0 space-y-4">
+        <section class="bg-zinc-950 border border-zinc-900 p-5">
+            <div class="flex items-center gap-2">
+                <span class="{% if healthy %}text-emerald-400{% else %}text-red-500{% endif %} text-xs">●</span>
+                <h1 class="text-lg font-bold text-white tracking-tight">Admin Console</h1>
+            </div>
+            <div class="text-xs text-zinc-500 font-mono mt-1">{{ host }}</div>
+            <a href="/apps" class="block mt-4 text-center border border-zinc-800 hover:border-zinc-600 text-zinc-300 hover:text-white text-xs font-bold px-3.5 py-2 transition-colors tracking-wide">← BACK TO APPS</a>
+        </section>
+
+        <nav class="bg-zinc-950 border border-zinc-900 text-xs">
+            <a href="/admin" class="block px-5 py-3 border-b border-zinc-900 text-zinc-400 hover:text-white">Overview</a>
+            <a href="/admin/users" class="block px-5 py-3 border-b border-zinc-900 text-zinc-400 hover:text-white">Users &amp; Roles</a>
+            <a href="/admin/settings" class="block px-5 py-3 text-white bg-black">System</a>
+        </nav>
+    </aside>
+
+    <div class="flex-1 min-w-0 space-y-6">
+        <div>
+            <h2 class="text-2xl font-bold text-white tracking-tight">System</h2>
+            <p class="text-xs text-zinc-600 mt-1">Routing mode, Docker status and maintenance</p>
+        </div>
+
+        {% if error %}<div class="bg-red-950/30 border border-red-500/30 px-4 py-3 text-xs text-red-400">{{ error }}</div>{% endif %}
+        {% if notice %}<div class="bg-emerald-950/30 border border-emerald-900 px-4 py-3 text-xs text-emerald-400">{{ notice }}</div>{% endif %}
+
+        <!-- Platform Configuration (read-only, set via environment variables) -->
+        <section class="bg-zinc-950 border border-zinc-900 p-5 space-y-4">
+            <div class="text-xs text-zinc-500 uppercase tracking-widest">Platform Configuration</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs font-mono">
+                <div><div class="text-[11px] text-zinc-500 mb-1">ROUTE MODE</div><div class="text-white">{{ routeMode }}</div></div>
+                <div><div class="text-[11px] text-zinc-500 mb-1">PUBLIC HOST</div><div class="text-white">{{ publicHost }}</div></div>
+                <div><div class="text-[11px] text-zinc-500 mb-1">PORT BASE</div><div class="text-white">{{ portBase }}</div></div>
+                <div><div class="text-[11px] text-zinc-500 mb-1">DOCKER NETWORK</div><div class="text-white">{{ dockerNetwork }}</div></div>
+                <div><div class="text-[11px] text-zinc-500 mb-1">DOCKER VERSION</div><div class="text-white">{{ dockerVersion }}</div></div>
+                {% if not portMode %}<div><div class="text-[11px] text-zinc-500 mb-1">CADDY ROUTES DIR</div><div class="text-white">{{ caddyRoutesDir }}</div></div>{% endif %}
+            </div>
+            <p class="text-[11px] text-zinc-600">Read-only: change ROUTE_MODE, PUBLIC_HOST, PORT_BASE, DOCKER_NETWORK in the environment and restart Obsiploy.</p>
+        </section>
+
+        <!-- Maintenance Operations -->
+        <section class="bg-zinc-950 border border-zinc-900 p-5">
+            <div class="text-xs text-zinc-500 uppercase tracking-widest mb-4">Maintenance Operations</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                {% if not portMode %}<form method="POST" action="/admin/maintenance/reload-caddy">
+                    <input type="hidden" name="_csrf" value="{{ csrfToken }}" />
+                    <button type="submit" class="w-full border border-zinc-800 hover:border-zinc-600 text-zinc-300 hover:text-white font-bold px-4 py-3 text-left transition-colors">
+                        <div>↻ RELOAD CADDY</div>
+                        <div class="text-[11px] text-zinc-600 font-normal mt-1">Apply /etc/caddy/Caddyfile</div>
+                    </button>
+                </form>{% endif %}
+
+                <form method="POST" action="/admin/maintenance/prune-images" onsubmit="return confirm('Remove all dangling Docker images?')">
+                    <input type="hidden" name="_csrf" value="{{ csrfToken }}" />
+                    <button type="submit" class="w-full border border-red-500/40 hover:bg-red-500 hover:text-black text-red-400 font-bold px-4 py-3 text-left transition-colors">
+                        <div>✕ PRUNE DOCKER IMAGES</div>
+                        <div class="text-[11px] opacity-75 font-normal mt-1">Clean unused build layers</div>
+                    </button>
+                </form>
+            </div>
+        </section>
+    </div>
+</div>
+{% endblock %}
