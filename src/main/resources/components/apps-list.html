@@ -92,7 +92,7 @@
                 <div class="flex items-start justify-between gap-3">
                     <div class="min-w-0">
                         <div class="flex items-center gap-2">
-                            <span class="{% if app.container == 'none' %}text-zinc-700{% else %}text-emerald-400{% endif %} text-xs">●</span>
+                            <span class="{% if app.running %}text-emerald-400{% elseif app.hasContainer %}text-amber-400{% else %}text-zinc-700{% endif %} text-xs">●</span>
                             <span class="text-sm font-bold text-white truncate">{{ app.name }}</span>
                         </div>
                         <div class="text-xs text-zinc-500 font-mono mt-1 truncate">{{ app.slug }}</div>
@@ -101,16 +101,30 @@
                 </div>
 
                 <div class="mt-4 flex flex-wrap items-center gap-2 text-[11px] font-mono">
-                    {% if app.container == 'none' %}
+                    {% if not app.hasContainer %}
                     <span class="px-2 py-0.5 border border-zinc-800 text-zinc-600">not deployed</span>
                     {% else %}
-                    <span class="px-2 py-0.5 border border-emerald-900 text-emerald-400 bg-emerald-950/20">running</span>
+                    {% if app.running %}
+                    <span class="px-2 py-0.5 border border-emerald-900 text-emerald-400 bg-emerald-950/20">Running</span>
+                    {% else %}
+                    <span class="px-2 py-0.5 border border-amber-900 text-amber-400 bg-amber-950/20">Stopped</span>
+                    {% endif %}
                     <span class="px-2 py-0.5 border border-zinc-800 text-zinc-400">{{ app.container }}</span>
+                    {% if app.publicPort %}<span class="px-2 py-0.5 border border-zinc-800 text-zinc-300">:{{ app.publicPort }}</span>{% endif %}
+                    {% endif %}
+                    {% if app.lastStatus %}
+                    <span class="inline-flex items-center gap-1 px-2 py-0.5 border uppercase tracking-wider text-[10px]
+                        {% if app.lastBad %}text-red-400 border-red-500/30 bg-red-950/20
+                        {% elseif app.lastBusy %}text-amber-400 border-amber-900 bg-amber-950/20
+                        {% else %}text-zinc-500 border-zinc-800{% endif %}">last: {{ app.lastStatus }}</span>
                     {% endif %}
                 </div>
             </a>
 
             <div class="flex items-center justify-end gap-2 px-5 py-3 border-t border-zinc-900">
+                {% if app.publicUrl %}
+                <a href="{{ app.publicUrl }}" target="_blank" class="border border-zinc-800 hover:border-zinc-600 text-zinc-300 hover:text-white text-xs px-3 py-1.5 transition-colors">OPEN ↗</a>
+                {% endif %}
                 <button type="button" live:click="deploy({{ app.id }})" class="bg-white hover:bg-zinc-200 text-black text-xs font-bold px-3.5 py-1.5 transition-colors">DEPLOY</button>
                 <button type="button" live:click="delete({{ app.id }})" live:confirm="Delete app {{ app.slug }} and stop its container?" class="border border-red-500/40 hover:bg-red-500 hover:text-black text-red-400 text-xs font-bold px-3 py-1.5 transition-colors">DELETE</button>
             </div>

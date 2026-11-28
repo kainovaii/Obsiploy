@@ -6,6 +6,7 @@ import com.obsidian.core.security.auth.Auth;
 import com.obsidian.core.livecomponents.annotations.Action;
 import com.obsidian.core.livecomponents.annotations.LiveComponentImpl;
 import com.obsidian.core.livecomponents.annotations.State;
+import com.obsidian.core.livecomponents.core.ComponentResponse;
 import com.obsidian.core.livecomponents.core.LiveComponent;
 import fr.kainovaii.obsideploy.app.deployment.DeploymentEngine;
 import fr.kainovaii.obsideploy.app.deployment.DeploymentRuntimeHolder;
@@ -53,6 +54,27 @@ public class DeploymentsList extends LiveComponent
     }
 
     @Action
+    public ComponentResponse rollback(int id)
+    {
+        Deployment dep = find(id);
+        if (dep == null)
+        {
+            error = "Deployment not found";
+            return null;
+        }
+        try
+        {
+            Deployment created = engine().enqueueRollback(dep.getJobId());
+            return redirect("/deployments/" + created.getJobId());
+        }
+        catch (Exception e)
+        {
+            error = e.getMessage() != null ? e.getMessage() : "Rollback failed";
+            return null;
+        }
+    }
+
+    @Action
     public void deleteDeployment(int id)
     {
         Deployment dep = find(id);
@@ -88,6 +110,9 @@ public class DeploymentsList extends LiveComponent
             m.put("app", owner != null ? owner.getSlug() : "app #" + d.getAppId());
             m.put("container", container.isEmpty() ? "none" : container.substring(0, Math.min(12, container.length())));
             m.put("canBreak", !status.equals("BROKEN") && !status.equals("FAILED"));
+            // a past successful deployment that is not the one currently live
+            String live = owner != null && owner.getActiveContainerId() != null ? owner.getActiveContainerId().trim() : "";
+            m.put("canRollback", owner != null && status.equals("RUNNING") && !container.isEmpty() && !container.equals(live));
             m.put("bad", status.equals("BROKEN") || status.equals("FAILED"));
             m.put("ok", status.equals("RUNNING"));
             out.add(m);

@@ -21,6 +21,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Stream;
 
@@ -279,6 +280,171 @@ public class DeploymentEngine
 
         executor.submit(() -> runSafely(appSlug, jobId));
         return deployment;
+    }
+
+    /**
+     * Redeploys the image of an older deployment (no clone, no build).
+     * Returns the new deployment record; the work runs in the background like a normal deploy.
+     */
+    public Deployment enqueueRollback(String sourceJobId)
+    {
+        Deployment source = findByJobId(sourceJobId);
+        if (source == null)
+        {
+            throw new IllegalArgumentException("Deployment not found");
+        }
+        App app = DB.withConnection(() -> appRepository.findById(source.getAppId()));
+        if (app == null)
+        {
+            throw new IllegalArgumentException("App not found");
+        }
+
+        String slug = app.getSlug();
+        String imageTag = slug + ":" + sourceJobId;
+        if (!imageExists(imageTag))
+        {
+            throw new IllegalStateException("Image " + imageTag + " is no longer available (cleaned up)");
+        }
+
+        String jobId = UUID.randomUUID().toString().substring(0, 8);
+        Deployment created = DB.withTransaction(() -> deploymentRepository.create(jobId, app.getId()));
+        executor.submit(() -> runRollbackSafely(slug, jobId, sourceJobId, imageTag));
+        return created;
+    }
+
+    private boolean imageExists(String imageTag)
+    {
+        try
+        {
+            Process p = new ProcessBuilder("docker", "image", "inspect", imageTag)
+                    .redirectErrorStream(true).start();
+            p.getInputStream().readAllBytes();
+            return p.waitFor(15, TimeUnit.SECONDS) && p.exitValue() == 0;
+        }
+        catch (Exception e)
+        {
+            return false;
+        }
+    }
+
+    private void runRollbackSafely(String appSlug, String jobId, String sourceJobId, String imageTag)
+    {
+        ReentrantLock lock = appLocks.computeIfAbsent(appSlug, k -> new ReentrantLock());
+        lock.lock();
+        try
+        {
+            executeRollback(appSlug, jobId, sourceJobId, imageTag);
+        }
+        catch (Throwable t)
+        {
+            log(jobId, "FAILED: unexpected error: " + t);
+            setStatus(jobId, DeploymentStatus.FAILED, null);
+            Notifier.failed(appSlug, jobId, String.valueOf(t));
+        }
+        finally
+        {
+            lock.unlock();
+        }
+    }
+
+    private void executeRollback(String appSlug, String jobId, String sourceJobId, String imageTag)
+    {
+        App app = DB.withConnection(() -> appRepository.findBySlug(appSlug));
+        if (app == null)
+        {
+            log(jobId, "ERROR: App not found: " + appSlug);
+            setStatus(jobId, DeploymentStatus.FAILED, null);
+            return;
+        }
+
+        Map<String, String> env = DB.withConnection(() -> appEnvRepository.loadAsMap(app.getId()));
+        int internalPort = app.getInternalPort();
+        String containerName = "paas-" + appSlug + "-" + jobId;
+        Map<String, String> labels = Map.of(
+                "paas.managed", "true",
+                "paas.app", appSlug,
+                "paas.deployment", jobId
+        );
+
+        String previousId = app.getActiveContainerId() == null ? null : app.getActiveContainerId().trim();
+        boolean previousStopped = false;
+        String newId = null;
+
+        try
+        {
+            setStatus(jobId, DeploymentStatus.STARTING, null);
+            log(jobId, "Rolling back to deployment " + sourceJobId + " (image " + imageTag + ")");
+
+            int hostPort = hostPortFor(app);
+            if (hostPort > 0 && previousId != null && !previousId.isBlank())
+            {
+                log(jobId, "Stopping current container to free port " + hostPort);
+                runtime.stopContainer(previousId);
+                previousStopped = true;
+            }
+
+            newId = runtime.runContainer(containerName, imageTag, dockerNetwork, internalPort, hostPort, env, labels);
+
+            if (!runtime.isHealthy(newId, internalPort))
+            {
+                try
+                {
+                    List<String> tail = runtime.containerLogs(newId, 40);
+                    log(jobId, "─── Last container logs before removal ───");
+                    for (String l : tail) log(jobId, l);
+                }
+                catch (Exception ignored)
+                {
+                }
+                throw new IllegalStateException("Healthcheck failed for container " + newId);
+            }
+
+            if (!PortMode.enabled())
+            {
+                routeController.bindRoute(app.getSlug(), app.getSubdomain(), containerName, internalPort);
+            }
+
+            String finalId = newId;
+            DB.withTransaction(() -> {
+                App current = appRepository.findBySlug(appSlug);
+                if (current != null)
+                {
+                    appRepository.updateActiveContainerId(current.getId(), finalId);
+                }
+                deploymentRepository.updateStatus(jobId, DeploymentStatus.RUNNING.name(), finalId);
+                return null;
+            });
+            events.publish(jobId, DeploymentStatus.RUNNING.name(), null);
+            log(jobId, "Rollback complete");
+
+            if (previousId != null && !previousId.isBlank() && !previousId.equals(newId))
+            {
+                runtime.stopAndRemove(previousId);
+            }
+            Notifier.succeeded(appSlug, jobId);
+        }
+        catch (Exception ex)
+        {
+            log(jobId, "FAILED: " + ex.getMessage());
+            if (newId != null)
+            {
+                runtime.stopAndRemove(newId);
+            }
+            if (previousStopped && previousId != null)
+            {
+                try
+                {
+                    runtime.startContainer(previousId);
+                    log(jobId, "Rollback aborted: previous container started again");
+                }
+                catch (Exception restoreEx)
+                {
+                    log(jobId, "Could not restart previous container: " + restoreEx.getMessage());
+                }
+            }
+            setStatus(jobId, DeploymentStatus.FAILED, newId);
+            Notifier.failed(appSlug, jobId, ex.getMessage());
+        }
     }
 
     public boolean breakDeployment(String jobId)

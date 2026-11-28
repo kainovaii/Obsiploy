@@ -51,6 +51,9 @@
 
             <div class="sm:col-span-3 flex items-center sm:justify-end gap-2">
                 <a href="/deployments/{{ d.jobId }}" class="border border-zinc-800 hover:border-zinc-600 text-zinc-400 hover:text-white text-xs px-3 py-1.5 transition-colors">LOGS →</a>
+                {% if d.canRollback %}
+                <button type="button" live:click="rollback({{ d.id }})" live:confirm="Roll back {{ d.app }} to {{ d.jobId }}?" class="border border-amber-900 hover:bg-amber-500 hover:text-black text-amber-400 text-xs font-bold px-3 py-1.5 transition-colors">ROLLBACK</button>
+                {% endif %}
                 {% if d.canBreak %}
                 <button type="button" live:click="breakDeployment({{ d.id }})" live:confirm="Break deployment {{ d.jobId }}?" class="bg-red-500 hover:bg-red-600 text-black text-xs font-bold px-3 py-1.5 transition-colors">BREAK</button>
                 {% endif %}

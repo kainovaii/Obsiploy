@@ -9,6 +9,8 @@ import com.obsidian.core.livecomponents.annotations.State;
 import com.obsidian.core.livecomponents.core.ComponentResponse;
 import com.obsidian.core.livecomponents.core.LiveComponent;
 import fr.kainovaii.obsideploy.app.deployment.DeploymentRuntimeHolder;
+import fr.kainovaii.obsideploy.app.deployment.PortMode;
+import fr.kainovaii.obsideploy.app.deployment.monitor.ContainerMetricsSnapshot;
 import fr.kainovaii.obsideploy.app.models.App;
 import fr.kainovaii.obsideploy.app.models.Deployment;
 import fr.kainovaii.obsideploy.app.models.User;
@@ -89,7 +91,7 @@ public class AppsList extends LiveComponent
         try
         {
             App app = appService.findById(id);
-            if (app == null)
+            if (app == null || !canAccess(app))
             {
                 error = "App not found";
                 return null;
@@ -110,7 +112,7 @@ public class AppsList extends LiveComponent
         try
         {
             App app = appService.findById(id);
-            if (app == null || !DeploymentRuntimeHolder.get().deploymentEngine().deleteApp(app.getSlug()))
+            if (app == null || !canAccess(app) || !DeploymentRuntimeHolder.get().deploymentEngine().deleteApp(app.getSlug()))
             {
                 error = "App not found";
                 return;
@@ -126,6 +128,21 @@ public class AppsList extends LiveComponent
     public List<Map<String, Object>> getApps()
     {
         List<Map<String, Object>> out = new ArrayList<>();
+        // latest deployment status per app (highest id wins)
+        Map<String, Deployment> lastByApp = new LinkedHashMap<>();
+        try
+        {
+            for (Deployment d : DeploymentRuntimeHolder.get().deploymentEngine().findAll())
+            {
+                String key = String.valueOf(d.getAppId());
+                Deployment prev = lastByApp.get(key);
+                if (prev == null || idOf(d) > idOf(prev)) lastByApp.put(key, d);
+            }
+        }
+        catch (Exception ignored)
+        {
+        }
+
         User me = currentUser();
         boolean seeAll = me == null || "ADMIN".equals(me.getRole());
         long myId = me == null ? -1 : ((Number) me.getId()).longValue();
@@ -140,6 +157,40 @@ public class AppsList extends LiveComponent
             m.put("name", app.getName());
             m.put("subdomain", app.getSubdomain());
             m.put("container", container.isEmpty() ? "none" : container.substring(0, Math.min(12, container.length())));
+
+            // live state, public port and last deployment status ("" instead of null for Pebble)
+            boolean running = false;
+            try
+            {
+                ContainerMetricsSnapshot snap = DeploymentRuntimeHolder.get().monitorCollector().latestForApp(app.getSlug());
+                running = snap != null && snap.running();
+            }
+            catch (Exception ignored)
+            {
+            }
+            String publicPort = "";
+            if (!container.isEmpty())
+            {
+                try
+                {
+                    String p = PortMode.hostPort(container, app.getInternalPort());
+                    publicPort = p == null ? "" : p;
+                }
+                catch (Exception ignored)
+                {
+                }
+            }
+            Deployment last = lastByApp.get(String.valueOf(app.getId()));
+            String lastStatus = last == null || last.getStatus() == null ? "" : last.getStatus().toUpperCase();
+
+            m.put("running", running);
+            m.put("hasContainer", !container.isEmpty());
+            m.put("publicPort", publicPort);
+            m.put("publicUrl", publicPort.isEmpty() ? "" : PortMode.baseUrl() + ":" + publicPort);
+            m.put("lastStatus", lastStatus);
+            m.put("lastJob", last == null || last.getJobId() == null ? "" : last.getJobId());
+            m.put("lastBad", lastStatus.equals("FAILED") || lastStatus.equals("BROKEN"));
+            m.put("lastBusy", lastStatus.equals("QUEUED") || lastStatus.equals("BUILDING") || lastStatus.equals("STARTING"));
             out.add(m);
         }
         return out;
@@ -158,6 +209,21 @@ public class AppsList extends LiveComponent
 
     @Override
     public String template() { return "components/apps-list.html"; }
+
+    private static long idOf(Deployment d)
+    {
+        try { return Long.parseLong(String.valueOf(d.getId())); }
+        catch (Exception e) { return 0L; }
+    }
+
+    /** ADMIN, or the owner of the app. */
+    private boolean canAccess(App app)
+    {
+        User me = currentUser();
+        if (me == null || "ADMIN".equals(me.getRole())) return true;
+        Object owner = app.get("owner_id");
+        return owner != null && ((Number) owner).longValue() == ((Number) me.getId()).longValue();
+    }
 
     private User currentUser()
     {
