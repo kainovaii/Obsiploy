@@ -1,6 +1,8 @@
 package fr.kainovaii.obsideploy.app.components;
 
+import com.obsidian.core.database.DB;
 import com.obsidian.core.livecomponents.*;
+import com.obsidian.core.security.auth.Auth;
 import com.obsidian.core.livecomponents.annotations.Action;
 import com.obsidian.core.livecomponents.annotations.LiveComponentImpl;
 import com.obsidian.core.livecomponents.annotations.Prop;
@@ -10,11 +12,13 @@ import fr.kainovaii.obsideploy.app.deployment.DeploymentRuntimeHolder;
 import fr.kainovaii.obsideploy.app.deployment.PortMode;
 import fr.kainovaii.obsideploy.app.deployment.monitor.ContainerMetricsSnapshot;
 import fr.kainovaii.obsideploy.app.models.App;
+import fr.kainovaii.obsideploy.app.models.User;
 import fr.kainovaii.obsideploy.app.services.AppService;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -48,6 +52,7 @@ public class ContainerSidebar extends LiveComponent
     public void restart()
     {
         App a = loadApp();
+        if (a != null && !canAccess(a)) { error = "Forbidden"; notice = ""; return; }
         String containerId = a == null ? "" : nz(a.getActiveContainerId());
         if (containerId.isEmpty())
         {
@@ -85,6 +90,64 @@ public class ContainerSidebar extends LiveComponent
             error = "Restart failed: " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
             notice = "";
         }
+    }
+
+    /** Creates the webhook secret, or replaces it (the old URL stops working immediately). */
+    @Action
+    public void enableWebhook() { rotateSecret("Webhook enabled"); }
+
+    @Action
+    public void regenerateWebhook() { rotateSecret("Webhook secret regenerated"); }
+
+    @Action
+    public void disableWebhook() { setSecret(null, "Webhook disabled"); }
+
+    private void rotateSecret(String msg)
+    {
+        byte[] raw = new byte[24];
+        new SecureRandom().nextBytes(raw);
+        StringBuilder sb = new StringBuilder();
+        for (byte b : raw) sb.append(String.format("%02x", b));
+        setSecret(sb.toString(), msg);
+    }
+
+    private void setSecret(String secret, String msg)
+    {
+        App a = loadApp();
+        if (a == null || !canAccess(a)) { error = "App not found"; notice = ""; return; }
+        DB.withTransaction(() -> { a.set("webhook_secret", secret); a.saveIt(); return null; });
+        error = "";
+        notice = msg;
+    }
+
+    /** ADMIN, or the owner of the app. */
+    private boolean canAccess(App app)
+    {
+        try
+        {
+            Object u = Auth.user();
+            if (!(u instanceof User me) || "ADMIN".equals(me.getRole())) return true;
+            Object owner = app.get("owner_id");
+            return owner != null && ((Number) owner).longValue() == ((Number) me.getId()).longValue();
+        }
+        catch (Exception e) { return true; }
+    }
+
+    public boolean isWebhookEnabled()
+    {
+        App a = loadApp();
+        return a != null && a.getString("webhook_secret") != null && !a.getString("webhook_secret").isBlank();
+    }
+
+    /** Full URL to paste in GitHub/Gitea. Base: OBSIPLOY_PUBLIC_URL, else PortMode.baseUrl():8888. */
+    public String getWebhookUrl()
+    {
+        App a = loadApp();
+        String secret = a == null ? null : a.getString("webhook_secret");
+        if (secret == null || secret.isBlank()) return "";
+        String base = System.getenv("OBSIPLOY_PUBLIC_URL");
+        if (base == null || base.isBlank()) base = PortMode.baseUrl() + ":8888";
+        return base.replaceAll("/+$", "") + "/webhooks/" + slug + "/" + secret;
     }
 
     public String getError() { return error; }

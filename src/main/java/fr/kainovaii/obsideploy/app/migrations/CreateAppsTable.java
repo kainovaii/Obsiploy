@@ -19,6 +19,7 @@ public class CreateAppsTable extends Migration
             table.string("subdomain").notNull().unique();
             table.string("active_container_id");
             table.bigInteger("owner_id");
+            table.string("webhook_secret");
             table.timestamps();
         });
     }

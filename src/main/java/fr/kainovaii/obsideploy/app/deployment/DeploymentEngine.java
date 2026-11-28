@@ -453,6 +453,17 @@ public class DeploymentEngine
 
             if (!runtime.isHealthy(newContainerId, spec.internalPort()))
             {
+                try
+                {
+                    List<String> tail = runtime.containerLogs(newContainerId, 40);
+                    log(jobId, "─── Last container logs before removal ───");
+                    for (String l : tail) log(jobId, l);
+                    if (tail.isEmpty()) log(jobId, "(container produced no output)");
+                }
+                catch (Exception e)
+                {
+                    log(jobId, "Could not read container logs: " + e.getMessage());
+                }
                 throw new IllegalStateException("Healthcheck failed for container " + newContainerId);
             }
 

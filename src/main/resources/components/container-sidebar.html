@@ -40,6 +40,21 @@
     </section>
 
     <section class="bg-zinc-950 border border-zinc-900 p-5 text-xs space-y-3">
+        <div class="text-zinc-500 uppercase tracking-widest">Auto-deploy webhook</div>
+        {% if webhookEnabled %}
+        <input type="text" readonly value="{{ webhookUrl }}" onclick="this.select()" class="w-full text-[11px] px-2 py-1.5 bg-black text-zinc-300 border border-zinc-800 outline-none font-mono" />
+        <div class="text-zinc-600">Push events on <span class="text-zinc-400 font-mono">#{{ appBranch }}</span> trigger a deploy. Content type: JSON.</div>
+        <div class="flex gap-2">
+            <button type="button" live:click="regenerateWebhook" live:confirm="Regenerate the secret? The current URL stops working." class="flex-1 border border-zinc-800 hover:border-zinc-600 text-zinc-400 hover:text-white font-bold px-2.5 py-1.5 transition-colors">REGENERATE</button>
+            <button type="button" live:click="disableWebhook" live:confirm="Disable the webhook?" class="border border-red-500/40 hover:bg-red-500 hover:text-black text-red-400 font-bold px-2.5 py-1.5 transition-colors">DISABLE</button>
+        </div>
+        {% else %}
+        <div class="text-zinc-600">Deploy automatically on every git push.</div>
+        <button type="button" live:click="enableWebhook" class="w-full border border-zinc-800 hover:border-zinc-600 text-zinc-300 hover:text-white font-bold px-3.5 py-2 transition-colors tracking-wide">ENABLE WEBHOOK</button>
+        {% endif %}
+    </section>
+
+    <section class="bg-zinc-950 border border-zinc-900 p-5 text-xs space-y-3">
         <div class="text-zinc-500 uppercase tracking-widest">Metrics</div>
         {% for m in metrics %}
         <div class="flex items-center justify-between gap-3">
