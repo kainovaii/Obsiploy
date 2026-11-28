@@ -6,6 +6,7 @@ import com.obsidian.core.livecomponents.annotations.LiveComponentImpl;
 import com.obsidian.core.livecomponents.annotations.Prop;
 import com.obsidian.core.livecomponents.annotations.State;
 import com.obsidian.core.livecomponents.core.LiveComponent;
+import fr.kainovaii.obsideploy.app.security.AppAccess;
 import fr.kainovaii.obsideploy.app.services.AppEnvService;
 
 import java.util.ArrayList;
@@ -30,6 +31,7 @@ public class AppEnv extends LiveComponent
     @Action
     public void save()
     {
+        if (!AppAccess.canAccessSlug(slug)) { error = "App not found"; notice = ""; return; }
         try
         {
             if (!envService.set(slug, varName, varValue))
@@ -53,6 +55,7 @@ public class AppEnv extends LiveComponent
     @Action
     public void remove(int index)
     {
+        if (!AppAccess.canAccessSlug(slug)) { error = "App not found"; notice = ""; return; }
         List<String> names = envService.listNames(slug);
         if (names == null || index < 0 || index >= names.size())
         {
@@ -68,6 +71,7 @@ public class AppEnv extends LiveComponent
     public List<Map<String, Object>> getVars()
     {
         List<Map<String, Object>> out = new ArrayList<>();
+        if (!AppAccess.canAccessSlug(slug)) return out;
         List<String> names = envService.listNames(slug);
         if (names != null)
         {

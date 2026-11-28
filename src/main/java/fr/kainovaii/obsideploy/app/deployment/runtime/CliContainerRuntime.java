@@ -61,6 +61,8 @@ public class CliContainerRuntime implements ContainerRuntime
                 "--restart", "unless-stopped"
         ));
 
+        addHardening(cmd);
+
         if (fr.kainovaii.obsideploy.app.deployment.PortMode.enabled())
         {
             cmd.add("-p");
@@ -111,6 +113,75 @@ public class CliContainerRuntime implements ContainerRuntime
             throw new IllegalStateException("Docker run did not return a container ID");
         }
         return containerId;
+    }
+
+    /**
+     * Resource limits and hardening, all optional and set through environment variables:
+     *   CONTAINER_MEMORY             e.g. 512m, 1g           (also disables swap for the container)
+     *   CONTAINER_CPUS               e.g. 0.5, 2
+     *   CONTAINER_PIDS_LIMIT         e.g. 256                (fork-bomb protection)
+     *   CONTAINER_NO_NEW_PRIVILEGES  default true            (false to disable)
+     *   CONTAINER_CAP_DROP_ALL       default false           (true drops all Linux capabilities)
+     *   CONTAINER_READ_ONLY          default false           (true = read-only root fs + tmpfs /tmp)
+     *   CONTAINER_RUNTIME            e.g. runsc (gVisor)     (OCI runtime to use)
+     * Invalid values are ignored.
+     */
+    private void addHardening(List<String> cmd)
+    {
+        String mem = env("CONTAINER_MEMORY");
+        if (mem != null && mem.matches("(?i)\\d+[bkmg]?"))
+        {
+            cmd.add("--memory");
+            cmd.add(mem);
+            cmd.add("--memory-swap");
+            cmd.add(mem);
+        }
+
+        String cpus = env("CONTAINER_CPUS");
+        if (cpus != null && cpus.matches("\\d+(\\.\\d+)?"))
+        {
+            cmd.add("--cpus");
+            cmd.add(cpus);
+        }
+
+        String pids = env("CONTAINER_PIDS_LIMIT");
+        if (pids != null && pids.matches("\\d+"))
+        {
+            cmd.add("--pids-limit");
+            cmd.add(pids);
+        }
+
+        if (!"false".equalsIgnoreCase(env("CONTAINER_NO_NEW_PRIVILEGES")))
+        {
+            cmd.add("--security-opt");
+            cmd.add("no-new-privileges");
+        }
+
+        if ("true".equalsIgnoreCase(env("CONTAINER_CAP_DROP_ALL")))
+        {
+            cmd.add("--cap-drop");
+            cmd.add("ALL");
+        }
+
+        if ("true".equalsIgnoreCase(env("CONTAINER_READ_ONLY")))
+        {
+            cmd.add("--read-only");
+            cmd.add("--tmpfs");
+            cmd.add("/tmp");
+        }
+
+        String runtime = env("CONTAINER_RUNTIME");
+        if (runtime != null && runtime.matches("[A-Za-z0-9_.-]+"))
+        {
+            cmd.add("--runtime");
+            cmd.add(runtime);
+        }
+    }
+
+    private static String env(String key)
+    {
+        String v = System.getenv(key);
+        return v == null || v.isBlank() ? null : v.trim();
     }
 
     public void restartContainer(String containerId) throws Exception

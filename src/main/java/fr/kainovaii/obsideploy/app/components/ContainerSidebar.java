@@ -13,6 +13,7 @@ import fr.kainovaii.obsideploy.app.deployment.PortMode;
 import fr.kainovaii.obsideploy.app.deployment.monitor.ContainerMetricsSnapshot;
 import fr.kainovaii.obsideploy.app.models.App;
 import fr.kainovaii.obsideploy.app.models.User;
+import fr.kainovaii.obsideploy.app.security.AppAccess;
 import fr.kainovaii.obsideploy.app.services.AppService;
 
 import java.io.BufferedReader;
@@ -154,7 +155,11 @@ public class ContainerSidebar extends LiveComponent
 
     public String getNotice() { return notice; }
 
-    private App loadApp() { return appService.findBySlug(slug); }
+    private App loadApp()
+    {
+        App a = appService.findBySlug(slug);
+        return a != null && AppAccess.canAccess(a) ? a : null;   // not the owner: behaves as "app not found"
+    }
 
     private static String nz(String v) { return v == null ? "" : v.trim(); }
 
