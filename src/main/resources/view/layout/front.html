@@ -22,13 +22,11 @@
             </nav>
             {% endif %}
         </div>
-
-        <div class="relative group">
+        <div class="relative group text-[12px]">
             <button type="button" class="flex items-center gap-2 border border-zinc-800 group-hover:border-zinc-600 text-zinc-400 group-hover:text-white px-3 py-1.5 transition-colors tracking-wide">
                 <span class="font-mono">{{ loggedUser.username }}</span>
-                <span class="text-zinc-600 text-[10px]">▾</span>
+                <span class="text-zinc-600">▾</span>
             </button>
-
             <div class="hidden group-hover:block group-focus-within:block absolute right-0 pt-2 w-48 z-50">
                 <div class="bg-zinc-950 border border-zinc-900 shadow-xl">
                     <a data-flow="false" href="/account" class="block px-4 py-2.5 text-zinc-400 hover:text-white hover:bg-black transition-colors">Account</a>
@@ -40,7 +38,6 @@
             </div>
         </div>
     </header>
-
     <main>
         {% block content %}{% endblock %}
     </main>
