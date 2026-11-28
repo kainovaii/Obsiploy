@@ -23,13 +23,21 @@
             {% endif %}
         </div>
 
-        <div class="flex items-center gap-4 text-xs">
-            {% if isLogged %}
-            <span class="text-zinc-600">{{ loggedUser.username }}</span>
-            <a href="/logout" class="border border-zinc-800 hover:border-red-500 text-zinc-500 hover:text-red-500 px-3 py-1.5 transition-colors tracking-wide">
-                SIGN OUT →
-            </a>
-            {% endif %}
+        <div class="relative group">
+            <button type="button" class="flex items-center gap-2 border border-zinc-800 group-hover:border-zinc-600 text-zinc-400 group-hover:text-white px-3 py-1.5 transition-colors tracking-wide">
+                <span class="font-mono">{{ loggedUser.username }}</span>
+                <span class="text-zinc-600 text-[10px]">▾</span>
+            </button>
+
+            <div class="hidden group-hover:block group-focus-within:block absolute right-0 pt-2 w-48 z-50">
+                <div class="bg-zinc-950 border border-zinc-900 shadow-xl">
+                    <a data-flow="false" href="/account" class="block px-4 py-2.5 text-zinc-400 hover:text-white hover:bg-black transition-colors">Account</a>
+                    {% if loggedUser.role == "ADMIN" %}
+                    <a data-flow="false" href="/admin" class="block px-4 py-2.5 text-zinc-400 hover:text-red-400 hover:bg-black transition-colors">Administration</a>
+                    {% endif %}
+                    <a data-flow="false" href="/logout" class="block px-4 py-2.5 border-t border-zinc-900 text-red-400 hover:bg-red-500 hover:text-black transition-colors">Sign out →</a>
+                </div>
+            </div>
         </div>
     </header>
 

@@ -495,6 +495,8 @@ public class DeploymentEngine
             {
                 runtime.stopAndRemove(oldContainerId);
             }
+
+            ImageCleaner.prune(spec.id());
         }
         catch (Exception ex)
         {
