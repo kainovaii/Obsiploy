@@ -18,6 +18,7 @@ public class CreateAppsTable extends Migration
             table.integer("internal_port").notNull().defaultValue(8080);
             table.string("subdomain").notNull().unique();
             table.string("active_container_id");
+            table.bigInteger("owner_id");
             table.timestamps();
         });
     }

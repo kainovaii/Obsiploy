@@ -1,6 +1,8 @@
 package fr.kainovaii.obsideploy.app.components;
 
+import com.obsidian.core.database.DB;
 import com.obsidian.core.livecomponents.*;
+import com.obsidian.core.security.auth.Auth;
 import com.obsidian.core.livecomponents.annotations.Action;
 import com.obsidian.core.livecomponents.annotations.LiveComponentImpl;
 import com.obsidian.core.livecomponents.annotations.State;
@@ -9,6 +11,7 @@ import com.obsidian.core.livecomponents.core.LiveComponent;
 import fr.kainovaii.obsideploy.app.deployment.DeploymentRuntimeHolder;
 import fr.kainovaii.obsideploy.app.models.App;
 import fr.kainovaii.obsideploy.app.models.Deployment;
+import fr.kainovaii.obsideploy.app.models.User;
 import fr.kainovaii.obsideploy.app.services.AppService;
 
 import java.util.ArrayList;
@@ -52,7 +55,24 @@ public class AppsList extends LiveComponent
     {
         try
         {
+            // Per-user app limit (ADMIN or max_apps = 0 → unlimited)
+            User me = currentUser();
+            if (me != null && !"ADMIN".equals(me.getRole()))
+            {
+                int max = me.getInteger("max_apps") == null ? 3 : me.getInteger("max_apps");
+                long myId = ((Number) me.getId()).longValue();
+                long owned = appService.findAll().stream()
+                        .filter(a -> a.get("owner_id") != null && ((Number) a.get("owner_id")).longValue() == myId)
+                        .count();
+                if (max > 0 && owned >= max)
+                {
+                    error = "App limit reached (" + max + "). Ask an admin to raise it.";
+                    return;
+                }
+            }
+
             appService.create(slug, name, repoUrl, branch, dockerfilePath, contextPath, parsePort(internalPort), subdomain);
+            if (me != null) setOwner(slug, ((Number) me.getId()).longValue());
             resetForm();
             showCreate = false;
             error = "";
@@ -106,8 +126,13 @@ public class AppsList extends LiveComponent
     public List<Map<String, Object>> getApps()
     {
         List<Map<String, Object>> out = new ArrayList<>();
+        User me = currentUser();
+        boolean seeAll = me == null || "ADMIN".equals(me.getRole());
+        long myId = me == null ? -1 : ((Number) me.getId()).longValue();
         for (App app : appService.findAll())
         {
+            // ADMIN sees everything, a USER only sees the apps they own
+            if (!seeAll && (app.get("owner_id") == null || ((Number) app.get("owner_id")).longValue() != myId)) continue;
             String container = app.getActiveContainerId() == null ? "" : app.getActiveContainerId().trim();
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", app.getId());
@@ -133,6 +158,24 @@ public class AppsList extends LiveComponent
 
     @Override
     public String template() { return "components/apps-list.html"; }
+
+    private User currentUser()
+    {
+        try { Object u = Auth.user(); return u instanceof User ? (User) u : null; }
+        catch (Exception e) { return null; }
+    }
+
+    private void setOwner(String appSlug, long userId)
+    {
+        for (App a : appService.findAll())
+        {
+            if (appSlug.equals(a.getSlug()))
+            {
+                DB.withTransaction(() -> { a.set("owner_id", userId); a.saveIt(); return null; });
+                return;
+            }
+        }
+    }
 
     private int parsePort(String raw)
     {

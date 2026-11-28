@@ -27,7 +27,7 @@ import static spark.Spark.halt;
 
 /**
  * Admin console: /admin (overview), /admin/users, /admin/settings.
- * Single-tenant: no app ownership, settings come from env vars (read-only).
+ * Apps are shared; owner_id only feeds the per-user app limit. Settings come from env vars (read-only).
  */
 @Controller
 @HasRole("ADMIN")
@@ -37,8 +37,6 @@ public class AdminController extends BaseController
     UserRepository userRepository;
 
     private final AppRepository appRepository = new AppRepository();
-
-    // ───────────────────────── Overview ─────────────────────────
 
     @GET(value = "/admin", name = "admin.index")
     private Object index(Request req, Response res)
@@ -147,6 +145,10 @@ public class AdminController extends BaseController
                 r.put("username", u.getUsername());
                 r.put("role", u.getRole() == null ? "USER" : u.getRole());
                 r.put("self", u.getUsername().equals(currentUsername()));
+                r.put("maxApps", u.getInteger("max_apps") == null ? 3 : u.getInteger("max_apps"));
+                long uid = ((Number) u.getId()).longValue();
+                r.put("appsCount", appRepository.findAll().stream()
+                        .filter(a -> a.get("owner_id") != null && ((Number) a.get("owner_id")).longValue() == uid).count());
                 rows.add(r);
             }
             return null;
@@ -196,6 +198,21 @@ public class AdminController extends BaseController
 
         DB.withTransaction(() -> { u.set("role", demote ? "USER" : "ADMIN"); u.saveIt(); return null; });
         return back(res, "/admin/users", "notice", u.getUsername() + " is now " + (demote ? "USER" : "ADMIN") + ".");
+    }
+
+    @POST(value = "/admin/users/:id/max-apps", name = "admin.users.maxapps")
+    @CsrfProtect
+    private Object setMaxApps(Request req, Response res)
+    {
+        User u = DB.withConnection(() -> userRepository.findById(req.params(":id")));
+        if (u == null) return back(res, "/admin/users", "error", "User not found.");
+        int max;
+        try { max = Integer.parseInt(req.queryParams("maxApps").trim()); }
+        catch (Exception e) { return back(res, "/admin/users", "error", "Invalid number."); }
+        if (max < 0 || max > 1000) return back(res, "/admin/users", "error", "Max apps: 0 (unlimited) to 1000.");
+
+        DB.withTransaction(() -> { u.set("max_apps", max); u.saveIt(); return null; });
+        return back(res, "/admin/users", "notice", u.getUsername() + ": max apps = " + (max == 0 ? "unlimited" : max) + ".");
     }
 
     @POST(value = "/admin/users/:id/delete", name = "admin.users.delete")

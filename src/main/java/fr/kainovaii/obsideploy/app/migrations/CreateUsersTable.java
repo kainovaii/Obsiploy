@@ -15,6 +15,7 @@ public class CreateUsersTable extends Migration
             table.string("username").notNull().unique();
             table.string("password").notNull();
             table.string("role").notNull().defaultValue("USER");
+            table.integer("max_apps").notNull().defaultValue(3); // 0 = unlimited
             table.timestamps();
         });
     }

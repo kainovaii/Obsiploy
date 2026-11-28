@@ -15,6 +15,7 @@ import fr.kainovaii.obsideploy.app.deployment.monitor.ContainerMetricsSnapshot;
 import fr.kainovaii.obsideploy.app.http.Json;
 import fr.kainovaii.obsideploy.app.models.App;
 import fr.kainovaii.obsideploy.app.models.Deployment;
+import fr.kainovaii.obsideploy.app.models.User;
 import fr.kainovaii.obsideploy.app.services.AppService;
 import fr.kainovaii.obsideploy.app.repository.AppRepository;
 import fr.kainovaii.obsideploy.app.services.AppEnvService;
@@ -81,9 +82,26 @@ public class AppController extends BaseController
             return Json.send(res, 409, Map.of("error", "An app with this slug already exists"));
         }
 
-        App created = DB.withTransaction(() ->
-                appRepository.create(slug, name, repoUrl, branch, dockerfile, context, port, subdomain)
-        );
+        // Per-user app limit (ADMIN or max_apps = 0 → unlimited)
+        User me = getLoggedUser();
+        Long myId = me == null ? null : ((Number) me.getId()).longValue();
+        if (me != null && !"ADMIN".equals(me.getRole()))
+        {
+            int max = me.getInteger("max_apps") == null ? 3 : me.getInteger("max_apps");
+            long owned = DB.withConnection(() -> appRepository.findAll().stream()
+                    .filter(a -> a.get("owner_id") != null && ((Number) a.get("owner_id")).longValue() == myId)
+                    .count());
+            if (max > 0 && owned >= max)
+            {
+                return Json.send(res, 403, Map.of("error", "App limit reached (" + max + "). Ask an admin to raise it."));
+            }
+        }
+
+        App created = DB.withTransaction(() -> {
+            App app = appRepository.create(slug, name, repoUrl, branch, dockerfile, context, port, subdomain);
+            if (myId != null) { app.set("owner_id", myId); app.saveIt(); }
+            return app;
+        });
 
         return Json.send(res, 201, toPayload(created));
     }

@@ -55,21 +55,30 @@
         <!-- Users Table -->
         <div class="bg-zinc-950 border border-zinc-900">
             <div class="hidden sm:grid grid-cols-12 gap-4 px-5 py-3 border-b border-zinc-900 text-[11px] text-zinc-600 uppercase tracking-widest">
-                <div class="col-span-5">User</div>
-                <div class="col-span-5">Role</div>
-                <div class="col-span-2 text-right">Actions</div>
+                <div class="col-span-3">User</div>
+                <div class="col-span-2">Role</div>
+                <div class="col-span-3">Apps / Max</div>
+                <div class="col-span-4 text-right">Actions</div>
             </div>
 
             {% for u in users %}
             <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 sm:gap-4 items-center px-5 py-3.5 border-b border-zinc-900 last:border-b-0 hover:bg-black transition-colors text-xs">
-                <div class="sm:col-span-5 font-bold text-white font-mono truncate">{{ u.username }}{% if u.self %} <span class="text-zinc-600 font-normal">(you)</span>{% endif %}</div>
-                <div class="sm:col-span-5">
+                <div class="sm:col-span-3 font-bold text-white font-mono truncate">{{ u.username }}{% if u.self %} <span class="text-zinc-600 font-normal">(you)</span>{% endif %}</div>
+                <div class="sm:col-span-2">
                     <span class="inline-flex items-center text-[10px] uppercase tracking-wider border px-2 py-0.5 font-mono
                         {% if u.role == 'ADMIN' %}text-red-400 border-red-500/30 bg-red-950/20{% else %}text-zinc-400 border-zinc-800{% endif %}">
                         {{ u.role }}
                     </span>
                 </div>
-                <div class="sm:col-span-2 flex items-center sm:justify-end gap-2">
+                <div class="sm:col-span-3">
+                    <form method="POST" action="/admin/users/{{ u.id }}/max-apps" class="flex items-center gap-2">
+                        {{ csrf_field() | raw }}
+                        <span class="text-zinc-500 font-mono">{{ u.appsCount }} /</span>
+                        <input type="number" name="maxApps" value="{{ u.maxApps }}" min="0" title="0 = unlimited" class="input w-16 text-xs px-2 py-1 bg-black text-white border border-zinc-800 focus:border-red-500 outline-none font-mono" />
+                        <button type="submit" class="border border-zinc-800 hover:border-zinc-600 text-zinc-400 hover:text-white px-2.5 py-1 transition-colors">SET</button>
+                    </form>
+                </div>
+                <div class="sm:col-span-4 flex items-center sm:justify-end gap-2">
                     <form method="POST" action="/admin/users/{{ u.id }}/role">
                         {{ csrf_field() | raw }}
                         <button type="submit" class="border border-zinc-800 hover:border-zinc-600 text-zinc-400 hover:text-white px-2.5 py-1 transition-colors">
