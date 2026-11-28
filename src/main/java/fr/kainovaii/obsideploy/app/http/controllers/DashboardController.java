@@ -3,7 +3,9 @@ package fr.kainovaii.obsideploy.app.http.controllers;
 import com.obsidian.core.di.annotations.Inject;
 import com.obsidian.core.http.controller.BaseController;
 import com.obsidian.core.http.controller.annotations.Controller;
+import com.obsidian.core.http.middleware.annotations.Before;
 import com.obsidian.core.routing.methods.GET;
+import fr.kainovaii.obsideploy.app.http.middlewares.AppOwnerMiddleware;
 import com.obsidian.core.security.user.RequireLogin;
 import fr.kainovaii.obsideploy.app.repository.UserRepository;
 import spark.Request;
@@ -30,16 +32,19 @@ public class DashboardController extends BaseController
         return render("home.html", Map.of());
     }
 
+    @Before(AppOwnerMiddleware.class)
     @GET(value = "/apps/:slug/container", name = "apps.container.show")
     private Object appContainerShow(Request req, Response res) {
         return render("container.html", Map.of("slug", req.params(":slug")));
     }
 
+    @Before(AppOwnerMiddleware.class)
     @GET(value = "/apps/:slug/edit", name = "apps.container.edit")
     private Object appContainerEdit(Request req, Response res) {
         return render("container-edit.html", Map.of("slug", req.params(":slug")));
     }
 
+    @Before(AppOwnerMiddleware.class)
     @GET(value = "/apps/:slug/files", name = "apps.container.files")
     private Object appContainerFiles(Request req, Response res) {
         return render("container-files.html", Map.of("slug", req.params(":slug")));

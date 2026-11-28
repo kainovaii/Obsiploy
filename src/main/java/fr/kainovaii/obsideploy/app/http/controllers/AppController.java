@@ -3,8 +3,10 @@ package fr.kainovaii.obsideploy.app.http.controllers;
 import com.obsidian.core.database.DB;
 import com.obsidian.core.http.controller.BaseController;
 import com.obsidian.core.http.controller.annotations.Controller;
+import com.obsidian.core.http.middleware.annotations.Before;
 import com.obsidian.core.routing.methods.DELETE;
 import com.obsidian.core.routing.methods.GET;
+import fr.kainovaii.obsideploy.app.http.middlewares.AppOwnerMiddleware;
 import com.obsidian.core.routing.methods.POST;
 import com.obsidian.core.routing.methods.PUT;
 import com.obsidian.core.security.role.HasRole;
@@ -106,6 +108,7 @@ public class AppController extends BaseController
         return Json.send(res, 201, toPayload(created));
     }
 
+    @Before(AppOwnerMiddleware.class)
     @DELETE(value = "/api/apps/:slug", name = "apps.delete.api")
     private Object delete(Request req, Response res)
     {
@@ -117,6 +120,7 @@ public class AppController extends BaseController
         return Json.send(res, 200, Map.of("slug", slug, "deleted", true));
     }
 
+    @Before(AppOwnerMiddleware.class)
     @POST(value = "/api/apps/:slug/deploy", name = "apps.deploy")
     private Object deploy(Request req, Response res)
     {
@@ -143,6 +147,7 @@ public class AppController extends BaseController
         }
     }
 
+    @Before(AppOwnerMiddleware.class)
     @GET(value = "/api/apps/:slug/container/logs", name = "apps.container.logs.api")
     private Object containerLogs(Request req, Response res)
     {
@@ -169,6 +174,7 @@ public class AppController extends BaseController
         }
     }
 
+    @Before(AppOwnerMiddleware.class)
     @GET(value = "/api/apps/:slug/metrics", name = "apps.metrics.api")
     private Object metrics(Request req, Response res)
     {
@@ -181,6 +187,7 @@ public class AppController extends BaseController
     }
 
     /** Names only: values are never returned. */
+    @Before(AppOwnerMiddleware.class)
     @GET(value = "/api/apps/:slug/env", name = "apps.env.index")
     private Object envIndex(Request req, Response res)
     {
@@ -194,6 +201,7 @@ public class AppController extends BaseController
     }
 
     /** Body: {"value": "..."}. Takes effect on the next deploy. */
+    @Before(AppOwnerMiddleware.class)
     @PUT(value = "/api/apps/:slug/env/:name", name = "apps.env.set")
     private Object envSet(Request req, Response res)
     {
@@ -214,6 +222,7 @@ public class AppController extends BaseController
         }
     }
 
+    @Before(AppOwnerMiddleware.class)
     @DELETE(value = "/api/apps/:slug/env/:name", name = "apps.env.delete")
     private Object envDelete(Request req, Response res)
     {
