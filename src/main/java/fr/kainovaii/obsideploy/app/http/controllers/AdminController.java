@@ -18,12 +18,9 @@ import spark.Request;
 import spark.Response;
 
 import java.lang.management.ManagementFactory;
-import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
-
-import static spark.Spark.halt;
 
 /**
  * Admin console: /admin (overview), /admin/users, /admin/settings.
@@ -295,8 +292,8 @@ public class AdminController extends BaseController
         m.put("caddyOk", proxyOk);
         m.put("caddyStatus", proxyStatus);
         m.put("uptime", String.format("%dd %dh %dm", up / 86400, (up % 86400) / 3600, (up % 3600) / 60));
-        m.put("error", Optional.ofNullable(req.queryParams("error")).orElse(""));
-        m.put("notice", Optional.ofNullable(req.queryParams("notice")).orElse(""));
+        m.put("error", "");     // messages go through flash() now
+        m.put("notice", "");
         return m;
     }
 
@@ -311,11 +308,12 @@ public class AdminController extends BaseController
                 .filter(u -> "ADMIN".equals(u.getRole())).count());
     }
 
+    /** Redirects with a flash message ("error" → red, anything else → success). */
     private Object back(Response res, String path, String key, String msg)
     {
-        res.redirect(path + "?" + key + "=" + URLEncoder.encode(msg, StandardCharsets.UTF_8));
-        halt();
-        return null;
+        return "error".equals(key)
+                ? redirectWithError(msg, path)
+                : redirectWithSuccess(msg, path);
     }
 
     private static String env(String k, String def)

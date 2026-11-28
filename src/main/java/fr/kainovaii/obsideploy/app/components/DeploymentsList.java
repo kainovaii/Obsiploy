@@ -1,6 +1,8 @@
 package fr.kainovaii.obsideploy.app.components;
 
+import com.obsidian.core.database.DB;
 import com.obsidian.core.livecomponents.*;
+import com.obsidian.core.security.auth.Auth;
 import com.obsidian.core.livecomponents.annotations.Action;
 import com.obsidian.core.livecomponents.annotations.LiveComponentImpl;
 import com.obsidian.core.livecomponents.annotations.State;
@@ -8,7 +10,10 @@ import com.obsidian.core.livecomponents.core.LiveComponent;
 import fr.kainovaii.obsideploy.app.deployment.DeploymentEngine;
 import fr.kainovaii.obsideploy.app.deployment.DeploymentRuntimeHolder;
 import fr.kainovaii.obsideploy.app.deployment.DeploymentStatus;
+import fr.kainovaii.obsideploy.app.models.App;
 import fr.kainovaii.obsideploy.app.models.Deployment;
+import fr.kainovaii.obsideploy.app.models.User;
+import fr.kainovaii.obsideploy.app.repository.AppRepository;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -21,6 +26,8 @@ public class DeploymentsList extends LiveComponent
     @State
     private String filter = "ALL";
     @State private String error = "";
+
+    private final AppRepository appRepository = new AppRepository();
 
     private DeploymentEngine engine()
     {
@@ -60,8 +67,12 @@ public class DeploymentsList extends LiveComponent
     public List<Map<String, Object>> getDeployments()
     {
         List<Map<String, Object>> out = new ArrayList<>();
+        Map<String, App> apps = appsById();
         for (Deployment d : engine().findAll())
         {
+            // ADMIN sees everything, a USER only the deployments of their own apps
+            if (!canAccess(apps, d)) continue;
+
             String status = d.getStatus() == null ? "UNKNOWN" : d.getStatus().toUpperCase();
             if (!"ALL".equals(filter) && !status.equals(filter))
             {
@@ -73,7 +84,8 @@ public class DeploymentsList extends LiveComponent
             m.put("id", d.getId());
             m.put("jobId", d.getJobId());
             m.put("status", status);
-            m.put("app", "app #" + d.getAppId());
+            App owner = apps.get(String.valueOf(d.getAppId()));
+            m.put("app", owner != null ? owner.getSlug() : "app #" + d.getAppId());
             m.put("container", container.isEmpty() ? "none" : container.substring(0, Math.min(12, container.length())));
             m.put("canBreak", !status.equals("BROKEN") && !status.equals("FAILED"));
             m.put("bad", status.equals("BROKEN") || status.equals("FAILED"));
@@ -100,11 +112,40 @@ public class DeploymentsList extends LiveComponent
     @Override
     public String template() { return "components/deployments-list.html"; }
 
+    private Map<String, App> appsById()
+    {
+        Map<String, App> m = new java.util.HashMap<>();
+        DB.withConnection(() -> {
+            for (App a : appRepository.findAll()) m.put(String.valueOf(a.getId()), a);
+            return null;
+        });
+        return m;
+    }
+
+    /** ADMIN, or the owner of the deployment's app. */
+    private boolean canAccess(Map<String, App> apps, Deployment d)
+    {
+        User me = currentUser();
+        if (me == null || "ADMIN".equals(me.getRole())) return true;
+        App a = apps.get(String.valueOf(d.getAppId()));
+        if (a == null) return false;
+        Object owner = a.get("owner_id");
+        return owner != null && ((Number) owner).longValue() == ((Number) me.getId()).longValue();
+    }
+
+    private User currentUser()
+    {
+        try { Object u = Auth.user(); return u instanceof User ? (User) u : null; }
+        catch (Exception e) { return null; }
+    }
+
     private Deployment find(int id)
     {
+        Map<String, App> apps = appsById();
         return engine().findAll().stream()
-            .filter(d -> String.valueOf(d.getId()).equals(String.valueOf(id)))
-            .findFirst()
-            .orElse(null);
+                .filter(d -> String.valueOf(d.getId()).equals(String.valueOf(id)))
+                .filter(d -> canAccess(apps, d))
+                .findFirst()
+                .orElse(null);
     }
 }

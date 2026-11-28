@@ -3,15 +3,18 @@ package fr.kainovaii.obsideploy.app.http.middlewares;
 import com.obsidian.core.database.DB;
 import com.obsidian.core.http.middleware.Middleware;   // adjust import if needed
 import com.obsidian.core.security.auth.Auth;
+import fr.kainovaii.obsideploy.app.deployment.DeploymentRuntimeHolder;
 import fr.kainovaii.obsideploy.app.models.App;
+import fr.kainovaii.obsideploy.app.models.Deployment;
 import fr.kainovaii.obsideploy.app.models.User;
 import fr.kainovaii.obsideploy.app.repository.AppRepository;
 import spark.Request;
 import spark.Response;
 
 /**
- * Blocks access to /apps/:slug/** and /api/apps/:slug/** unless the user is an ADMIN
- * or owns the app. Apps without owner are admin-only.
+ * Blocks access to an app's pages/API unless the user is an ADMIN or owns the app.
+ * Handles /apps/:slug/**, /api/apps/:slug/** and /deployments/:id, /api/deployments/:id/**
+ * (deployment → app lookup). Apps without owner are admin-only.
  */
 public class AppOwnerMiddleware implements Middleware
 {
@@ -21,13 +24,10 @@ public class AppOwnerMiddleware implements Middleware
     public void handle(Request req, Response res) throws Exception
     {
         User me = currentUser();
-        if (me == null || "ADMIN".equals(me.getRole())) return;   // @RequireLogin handles anonymous
+        if (me == null || "ADMIN".equals(me.getRole())) return;
 
-        String slug = slugFromPath(req.pathInfo());
-        if (slug == null) return;
-
-        App app = DB.withConnection(() -> appRepository.findBySlug(slug));
-        if (app == null) return;                                   // let the controller answer 404
+        App app = resolveApp(req.pathInfo());
+        if (app == null) return;
 
         long myId = ((Number) me.getId()).longValue();
         Object owner = app.get("owner_id");
@@ -43,16 +43,27 @@ public class AppOwnerMiddleware implements Middleware
         {
             res.redirect("/apps");
         }
-        throw new Exception("Forbidden: not the owner of " + slug);
+        throw new Exception("Forbidden: not the owner of " + app.getSlug());
     }
 
-    /** /apps/<slug>/... or /api/apps/<slug>/... */
-    private static String slugFromPath(String path)
+    private App resolveApp(String path)
     {
         String[] p = path.split("/");
         for (int i = 0; i < p.length - 1; i++)
         {
-            if ("apps".equals(p[i]) && !p[i + 1].isBlank()) return p[i + 1];
+            String next = p[i + 1];
+            if (next.isBlank()) continue;
+
+            if ("apps".equals(p[i]))
+            {
+                return DB.withConnection(() -> appRepository.findBySlug(next));
+            }
+            if ("deployments".equals(p[i]))
+            {
+                Deployment dep = DeploymentRuntimeHolder.get().deploymentEngine().findByJobId(next);
+                if (dep == null) return null;
+                return DB.withConnection(() -> appRepository.findById(dep.getAppId()));
+            }
         }
         return null;
     }

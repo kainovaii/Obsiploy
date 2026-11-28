@@ -50,11 +50,13 @@ public class DashboardController extends BaseController
         return render("container-files.html", Map.of("slug", req.params(":slug")));
     }
 
+    @Before(AppOwnerMiddleware.class)
     @GET(value = "/deployments", name = "deployments.index")
     private Object deploymentsIndex(Request req, Response res) {
         return render("deployments/deployments.html", Map.of());
     }
 
+    @Before(AppOwnerMiddleware.class)
     @GET(value = "/deployments/:id", name = "deployments.show")
     private Object deploymentShow(Request req, Response res) {
         return render("deployments/show.html", Map.of("deploymentId", req.params(":id")));

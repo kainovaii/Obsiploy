@@ -210,7 +210,10 @@ public class DeploymentEngine
 
                 if (!runtime.isHealthy(createdId, internalPort))
                 {
-                    throw new IllegalStateException("Healthcheck failed on new container " + createdId);
+                    String tail = "";
+                    try { tail = "\n" + String.join("\n", runtime.containerLogs(createdId, 15)); }
+                    catch (Exception ignored) {}
+                    throw new IllegalStateException("Healthcheck failed on new container " + createdId + tail);
                 }
 
                 if (!PortMode.enabled())
@@ -379,6 +382,7 @@ public class DeploymentEngine
         {
             log(jobId, "FAILED: unexpected error: " + t);
             setStatus(jobId, DeploymentStatus.FAILED, null);
+            Notifier.failed(appSlug, jobId, String.valueOf(t));
         }
         finally
         {
@@ -453,6 +457,7 @@ public class DeploymentEngine
 
             if (!runtime.isHealthy(newContainerId, spec.internalPort()))
             {
+                // The container is removed on failure: grab its output first.
                 try
                 {
                     List<String> tail = runtime.containerLogs(newContainerId, 40);
@@ -484,6 +489,7 @@ public class DeploymentEngine
                 return previous;
             });
             events.publish(jobId, DeploymentStatus.RUNNING.name(), null);
+            Notifier.succeeded(spec.id(), jobId);
 
             if (oldContainerId != null && !oldContainerId.isBlank() && !oldContainerId.equals(newContainerId))
             {
@@ -510,6 +516,7 @@ public class DeploymentEngine
                 }
             }
             setStatus(jobId, DeploymentStatus.FAILED, newContainerId);
+            Notifier.failed(spec.id(), jobId, ex.getMessage());
         }
         finally
         {
