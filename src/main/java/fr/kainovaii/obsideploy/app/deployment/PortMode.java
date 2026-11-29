@@ -1,5 +1,7 @@
 package fr.kainovaii.obsideploy.app.deployment;
 
+import fr.kainovaii.obsideploy.app.deployment.docker.Docker;
+
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
@@ -33,7 +35,7 @@ public final class PortMode
         if (containerId == null || containerId.isBlank()) return null;
         try
         {
-            Process p = new ProcessBuilder(List.of("docker", "port", containerId, internalPort + "/tcp"))
+            Process p = new ProcessBuilder(Docker.local().cmd("port", containerId, internalPort + "/tcp"))
                     .redirectErrorStream(true).start();
             if (!p.waitFor(10, TimeUnit.SECONDS)) { p.destroyForcibly(); return null; }
             String first = new String(p.getInputStream().readAllBytes()).lines().findFirst().orElse("").trim();

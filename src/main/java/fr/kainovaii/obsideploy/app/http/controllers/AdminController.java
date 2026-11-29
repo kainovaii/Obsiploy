@@ -10,9 +10,12 @@ import com.obsidian.core.security.auth.Auth;
 import com.obsidian.core.security.csrf.annotations.CsrfProtect;
 import com.obsidian.core.security.role.HasRole;
 import fr.kainovaii.obsideploy.app.deployment.PortMode;
+import fr.kainovaii.obsideploy.app.deployment.docker.Docker;
 import fr.kainovaii.obsideploy.app.models.App;
+import fr.kainovaii.obsideploy.app.models.Node;
 import fr.kainovaii.obsideploy.app.models.User;
 import fr.kainovaii.obsideploy.app.repository.AppRepository;
+import fr.kainovaii.obsideploy.app.repository.NodeRepository;
 import fr.kainovaii.obsideploy.app.repository.UserRepository;
 import spark.Request;
 import spark.Response;
@@ -20,6 +23,7 @@ import spark.Response;
 import java.lang.management.ManagementFactory;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -32,6 +36,9 @@ public class AdminController extends BaseController
 {
     @Inject
     UserRepository userRepository;
+
+    @Inject
+    NodeRepository nodeRepository;
 
     private final AppRepository appRepository = new AppRepository();
 
@@ -53,14 +60,14 @@ public class AdminController extends BaseController
             String cid = app.getActiveContainerId();
             if (cid == null || cid.isBlank()) continue;
 
-            String state = sh(10, "docker", "inspect", "-f", "{{.State.Status}}", cid);
+            String state = docker(10, "inspect", "-f", "{{.State.Status}}", cid);
             boolean isRunning = "running".equals(state);
             if (isRunning) running++;
 
             String cpu = "—", mem = "—", route = "";
             if (isRunning)
             {
-                String stats = sh(15, "docker", "stats", "--no-stream", "--format", "{{.CPUPerc}}|{{.MemUsage}}", cid);
+                String stats = docker(15, "stats", "--no-stream", "--format", "{{.CPUPerc}}|{{.MemUsage}}", cid);
                 if (stats != null && stats.contains("|"))
                 {
                     String[] p = stats.split("\\|", 2);
@@ -119,7 +126,7 @@ public class AdminController extends BaseController
         if (cid == null || cid.isBlank()) return back(res, "/admin", "error", "No container for this app.");
 
         // Only the container Obsiploy itself recorded for this app can be stopped from here.
-        String out = sh(45, "docker", "stop", cid);
+        String out = docker(45, "stop", cid);
         return out == null
                 ? back(res, "/admin", "error", "docker stop failed for " + app.getSlug() + ".")
                 : back(res, "/admin", "notice", app.getSlug() + " stopped.");
@@ -229,6 +236,170 @@ public class AdminController extends BaseController
         return back(res, "/admin/users", "notice", "User " + name + " deleted.");
     }
 
+    // ───────────────────────── Nodes ─────────────────────────
+
+    @GET(value = "/admin/nodes", name = "admin.nodes")
+    private Object nodes(Request req, Response res)
+    {
+        List<App> apps = DB.withConnection(() -> new ArrayList<>(appRepository.findAll()));
+        List<Node> nodes = DB.withConnection(() -> new ArrayList<>(nodeRepository.findAll()));
+
+        List<Map<String, Object>> rows = new ArrayList<>();
+        List<CompletableFuture<Map<String, Object>>> probes = new ArrayList<>();
+
+        // the local daemon is implicit: apps with node_id = null live there
+        rows.add(nodeRow("local", "local", "", env("PUBLIC_HOST", "localhost"), true, true, countApps(apps, null)));
+        probes.add(CompletableFuture.supplyAsync(() -> probe("")));
+
+        for (Node n : nodes)
+        {
+            long id = ((Number) n.getId()).longValue();
+            rows.add(nodeRow(String.valueOf(id), n.getName(), n.getSshHost(), n.getPublicHost(), n.isEnabled(), false, countApps(apps, id)));
+            String ssh = n.getSshHost();
+            probes.add(CompletableFuture.supplyAsync(() -> probe(ssh)));
+        }
+
+        // probes run in parallel, each one is bounded by its own timeout
+        for (int i = 0; i < rows.size(); i++)
+        {
+            rows.get(i).putAll(probes.get(i).join());
+        }
+
+        Map<String, Object> m = base(req);
+        m.put("nodes", rows);
+        return render("admin/nodes.html", m);
+    }
+
+    @POST(value = "/admin/nodes", name = "admin.nodes.create")
+    @CsrfProtect
+    private Object createNode(Request req, Response res)
+    {
+        String name = Optional.ofNullable(req.queryParams("name")).orElse("").trim().toLowerCase();
+        String ssh = Optional.ofNullable(req.queryParams("ssh_host")).orElse("").trim();
+        String pub = Optional.ofNullable(req.queryParams("public_host")).orElse("").trim();
+
+        if (!name.matches("[a-z0-9][a-z0-9-]{0,30}") || "local".equals(name))
+            return back(res, "/admin/nodes", "error", "Name: lowercase letters, digits and dashes (not 'local').");
+        if (!pub.matches("[A-Za-z0-9.-]{1,253}"))
+            return back(res, "/admin/nodes", "error", "Public host: a hostname or IP address.");
+        try { Docker.forHost(ssh); }
+        catch (IllegalArgumentException e)
+        {
+            return back(res, "/admin/nodes", "error", "SSH address must look like ssh://user@host.");
+        }
+        if (ssh.isBlank())
+            return back(res, "/admin/nodes", "error", "SSH address is required.");
+        if (DB.withConnection(() -> nodeRepository.findByName(name)) != null)
+            return back(res, "/admin/nodes", "error", "A node with this name already exists.");
+
+        // never register a node we can't talk to
+        Map<String, Object> p = probe(ssh);
+        if (!(Boolean) p.get("online"))
+            return back(res, "/admin/nodes", "error",
+                    "Can't reach " + ssh + ": check the SSH key, known_hosts (connect once by hand), Docker and the firewall.");
+
+        DB.withTransaction(() -> nodeRepository.create(name, ssh, pub));
+        return back(res, "/admin/nodes", "notice", "Node " + name + " added (Docker " + p.get("version") + ").");
+    }
+
+    @POST(value = "/admin/nodes/:id/test", name = "admin.nodes.test")
+    @CsrfProtect
+    private Object testNode(Request req, Response res)
+    {
+        String ssh;
+        String label;
+        if ("local".equals(req.params(":id")))
+        {
+            ssh = "";
+            label = "local";
+        }
+        else
+        {
+            Node n = findNode(req.params(":id"));
+            if (n == null) return back(res, "/admin/nodes", "error", "Node not found.");
+            ssh = n.getSshHost();
+            label = n.getName();
+        }
+        Map<String, Object> p = probe(ssh);
+        return (Boolean) p.get("online")
+                ? back(res, "/admin/nodes", "notice", label + " is online: Docker " + p.get("version") + " (" + p.get("ms") + " ms).")
+                : back(res, "/admin/nodes", "error", label + " is unreachable.");
+    }
+
+    @POST(value = "/admin/nodes/:id/toggle", name = "admin.nodes.toggle")
+    @CsrfProtect
+    private Object toggleNode(Request req, Response res)
+    {
+        Node n = findNode(req.params(":id"));
+        if (n == null) return back(res, "/admin/nodes", "error", "Node not found.");
+
+        boolean enable = !n.isEnabled();
+        DB.withTransaction(() -> { n.set("enabled", enable ? 1 : 0); n.saveIt(); return null; });
+        return back(res, "/admin/nodes", "notice",
+                n.getName() + (enable ? " enabled." : " disabled: it won't be offered for new apps (existing apps keep running)."));
+    }
+
+    @POST(value = "/admin/nodes/:id/delete", name = "admin.nodes.delete")
+    @CsrfProtect
+    private Object deleteNode(Request req, Response res)
+    {
+        Node n = findNode(req.params(":id"));
+        if (n == null) return back(res, "/admin/nodes", "error", "Node not found.");
+
+        long id = ((Number) n.getId()).longValue();
+        List<App> apps = DB.withConnection(() -> new ArrayList<>(appRepository.findAll()));
+        long used = countApps(apps, id);
+        if (used > 0)
+            return back(res, "/admin/nodes", "error", n.getName() + " still hosts " + used + " app(s): move or delete them first.");
+
+        String name = n.getName();
+        DB.withTransaction(() -> { n.delete(); return null; });
+        return back(res, "/admin/nodes", "notice", "Node " + name + " removed.");
+    }
+
+    private Node findNode(String rawId)
+    {
+        try { return DB.withConnection(() -> nodeRepository.findById(Long.parseLong(rawId))); }
+        catch (Exception e) { return null; }
+    }
+
+    /** Apps hosted on a node (null = local daemon). */
+    private static long countApps(List<App> apps, Long nodeId)
+    {
+        return apps.stream().filter(a -> {
+            Object v = a.get("node_id");
+            return nodeId == null ? v == null : v != null && ((Number) v).longValue() == nodeId;
+        }).count();
+    }
+
+    private static Map<String, Object> nodeRow(String id, String name, String ssh, String pub, boolean enabled, boolean local, long apps)
+    {
+        Map<String, Object> r = new LinkedHashMap<>();
+        r.put("id", id);
+        r.put("name", name);
+        r.put("sshHost", ssh);
+        r.put("publicHost", pub);
+        r.put("enabled", enabled);
+        r.put("local", local);
+        r.put("apps", apps);
+        return r;
+    }
+
+    /** docker version on the node ("" = local daemon): online flag, server version, round-trip in ms. */
+    private static Map<String, Object> probe(String sshHost)
+    {
+        Map<String, Object> r = new LinkedHashMap<>();
+        long t = System.nanoTime();
+        String version = null;
+        try { version = Docker.forHost(sshHost).run(10, "version", "-f", "{{.Server.Version}}"); }
+        catch (Exception ignored) {}
+        boolean ok = version != null && !version.isBlank();
+        r.put("online", ok);
+        r.put("version", ok ? version : "");
+        r.put("ms", ok ? (System.nanoTime() - t) / 1_000_000 : 0L);
+        return r;
+    }
+
     // ───────────────────────── System ─────────────────────────
 
     @GET(value = "/admin/settings", name = "admin.settings")
@@ -241,7 +412,7 @@ public class AdminController extends BaseController
         m.put("portBase", env("PORT_BASE", "20000"));
         m.put("dockerNetwork", env("DOCKER_NETWORK", "paas-net"));
         m.put("caddyRoutesDir", env("CADDY_ROUTES_DIR", "/etc/caddy/routes"));
-        String ver = sh(10, "docker", "version", "-f", "{{.Server.Version}}");
+        String ver = docker(10, "version", "-f", "{{.Server.Version}}");
         m.put("dockerVersion", ver == null ? "unreachable" : ver);
         return render("admin/settings.html", m);
     }
@@ -252,7 +423,7 @@ public class AdminController extends BaseController
     {
         if (PortMode.enabled())
             return back(res, "/admin/settings", "error", "Caddy is not used in port mode.");
-        String out = sh(30, "docker", "exec", "caddy", "caddy", "reload", "--config", "/etc/caddy/Caddyfile");
+        String out = docker(30, "exec", "caddy", "caddy", "reload", "--config", "/etc/caddy/Caddyfile");
         return out == null
                 ? back(res, "/admin/settings", "error", "Caddy reload failed.")
                 : back(res, "/admin/settings", "notice", "Caddy reloaded.");
@@ -262,7 +433,7 @@ public class AdminController extends BaseController
     @CsrfProtect
     private Object pruneImages(Request req, Response res)
     {
-        String out = sh(120, "docker", "image", "prune", "-f");
+        String out = docker(120, "image", "prune", "-f");
         if (out == null) return back(res, "/admin/settings", "error", "Image prune failed.");
         String last = out.lines().reduce((a, b) -> b).orElse("Done.");
         return back(res, "/admin/settings", "notice", last);
@@ -273,13 +444,13 @@ public class AdminController extends BaseController
     private Map<String, Object> base(Request req)
     {
         Map<String, Object> m = new HashMap<>();
-        String dockerVer = sh(10, "docker", "version", "-f", "{{.Server.Version}}");
+        String dockerVer = docker(10, "version", "-f", "{{.Server.Version}}");
         boolean dockerOk = dockerVer != null && !dockerVer.isBlank();
         boolean proxyOk;
         String proxyStatus;
         if (PortMode.enabled()) { proxyOk = true; proxyStatus = "port mode"; }
         else {
-            String s = sh(10, "docker", "inspect", "-f", "{{.State.Status}}", "caddy");
+            String s = docker(10, "inspect", "-f", "{{.State.Status}}", "caddy");
             proxyOk = "running".equals(s);
             proxyStatus = s == null || s.isBlank() ? "missing" : s;
         }
@@ -326,6 +497,11 @@ public class AdminController extends BaseController
     {
         double gb = bytes / 1024.0 / 1024.0 / 1024.0;
         return gb >= 1 ? String.format("%.1f GB", gb) : String.format("%.0f MB", bytes / 1024.0 / 1024.0);
+    }
+
+    private static String docker(int timeoutSec, String... args)
+    {
+        return Docker.local().run(timeoutSec, args);
     }
 
     /** Runs a command, returns trimmed stdout+stderr, or null on non-zero exit / timeout. */

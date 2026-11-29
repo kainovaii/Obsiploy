@@ -9,11 +9,11 @@ import com.obsidian.core.livecomponents.annotations.Prop;
 import com.obsidian.core.livecomponents.annotations.State;
 import com.obsidian.core.livecomponents.core.LiveComponent;
 import fr.kainovaii.obsideploy.app.deployment.DeploymentRuntimeHolder;
+import fr.kainovaii.obsideploy.app.deployment.docker.Docker;
 import fr.kainovaii.obsideploy.app.deployment.PortMode;
 import fr.kainovaii.obsideploy.app.deployment.monitor.ContainerMetricsSnapshot;
 import fr.kainovaii.obsideploy.app.models.App;
 import fr.kainovaii.obsideploy.app.models.User;
-import fr.kainovaii.obsideploy.app.security.AppAccess;
 import fr.kainovaii.obsideploy.app.services.AppService;
 
 import java.io.BufferedReader;
@@ -64,7 +64,7 @@ public class ContainerSidebar extends LiveComponent
 
         try
         {
-            Process p = new ProcessBuilder("docker", "restart", containerId).redirectErrorStream(true).start();
+            Process p = new ProcessBuilder(Docker.local().cmd("restart", containerId)).redirectErrorStream(true).start();
             String out;
             try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8)))
             {
@@ -155,11 +155,7 @@ public class ContainerSidebar extends LiveComponent
 
     public String getNotice() { return notice; }
 
-    private App loadApp()
-    {
-        App a = appService.findBySlug(slug);
-        return a != null && AppAccess.canAccess(a) ? a : null;   // not the owner: behaves as "app not found"
-    }
+    private App loadApp() { return appService.findBySlug(slug); }
 
     private static String nz(String v) { return v == null ? "" : v.trim(); }
 

@@ -1,5 +1,6 @@
 package fr.kainovaii.obsideploy.app.deployment.runtime;
 
+import fr.kainovaii.obsideploy.app.deployment.docker.Docker;
 import fr.kainovaii.obsideploy.app.deployment.monitor.ContainerMetricsSnapshot;
 
 import java.io.BufferedReader;
@@ -22,6 +23,18 @@ import java.util.function.Consumer;
 
 public class CliContainerRuntime implements ContainerRuntime
 {
+    private final Docker docker;
+
+    public CliContainerRuntime()
+    {
+        this(Docker.local());
+    }
+
+    public CliContainerRuntime(Docker docker)
+    {
+        this.docker = docker;
+    }
+
     @Override
     public void cloneRepo(String repoUrl, String branch, Path targetDir, Consumer<String> logLine) throws Exception
     {
@@ -35,8 +48,8 @@ public class CliContainerRuntime implements ContainerRuntime
     @Override
     public void buildImage(String imageTag, Path contextDir, Path dockerfile, Consumer<String> logLine) throws Exception
     {
-        List<String> cmd = List.of(
-                "docker", "build",
+        List<String> cmd = docker.cmd(
+                "build",
                 "-t", imageTag,
                 "-f", dockerfile.toAbsolutePath().toString(),
                 contextDir.toAbsolutePath().toString()
@@ -54,8 +67,8 @@ public class CliContainerRuntime implements ContainerRuntime
             Map<String, String> envVars,
             Map<String, String> labels
     ) throws Exception {
-        List<String> cmd = new ArrayList<>(List.of(
-                "docker", "run", "-d",
+        List<String> cmd = new ArrayList<>(docker.cmd(
+                "run", "-d",
                 "--name", containerName,
                 "--network", network,
                 "--restart", "unless-stopped"
@@ -190,7 +203,7 @@ public class CliContainerRuntime implements ContainerRuntime
         {
             throw new IllegalArgumentException("Container ID is required");
         }
-        runCommand(List.of("docker", "restart", containerId.trim()), null, line -> {}, 30);
+        runCommand(docker.cmd("restart", containerId.trim()), null, line -> {}, 30);
     }
 
     public String resolveContainerImage(String containerId) throws Exception
@@ -200,7 +213,7 @@ public class CliContainerRuntime implements ContainerRuntime
             throw new IllegalArgumentException("Container ID is required");
         }
         return captureSingleOutput(
-                List.of("docker", "inspect", "-f", "{{.Config.Image}}", containerId.trim()), 15
+                docker.cmd("inspect", "-f", "{{.Config.Image}}", containerId.trim()), 15
         ).trim();
     }
 
@@ -237,7 +250,7 @@ public class CliContainerRuntime implements ContainerRuntime
             try
             {
                 String runningState = captureSingleOutput(
-                        List.of("docker", "inspect", "-f", "{{.State.Running}}", containerId), 15
+                        docker.cmd("inspect", "-f", "{{.State.Running}}", containerId), 15
                 ).trim();
                 if (!"true".equalsIgnoreCase(runningState))
                 {
@@ -245,7 +258,7 @@ public class CliContainerRuntime implements ContainerRuntime
                 }
 
                 String rawIps = captureSingleOutput(
-                        List.of("docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", containerId), 15
+                        docker.cmd("inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", containerId), 15
                 ).trim();
 
                 String ip = Arrays.stream(rawIps.split("\\s+"))
@@ -308,7 +321,7 @@ public class CliContainerRuntime implements ContainerRuntime
     {
         try
         {
-            runCommand(List.of("docker", "rm", "-f", containerId), null, line -> {}, 30);
+            runCommand(docker.cmd("rm", "-f", containerId), null, line -> {}, 30);
         }
         catch (Exception ignored)
         {
@@ -318,20 +331,20 @@ public class CliContainerRuntime implements ContainerRuntime
     @Override
     public void stopContainer(String containerId) throws Exception
     {
-        runCommand(List.of("docker", "stop", containerId), null, line -> {}, 45);
+        runCommand(docker.cmd("stop", containerId), null, line -> {}, 45);
     }
 
     @Override
     public void startContainer(String containerId) throws Exception
     {
-        runCommand(List.of("docker", "start", containerId), null, line -> {}, 30);
+        runCommand(docker.cmd("start", containerId), null, line -> {}, 30);
     }
 
     @Override
     public List<String> containerLogs(String containerId, int tail) throws Exception
     {
         String out = captureSingleOutput(
-                List.of("docker", "logs", "--tail", String.valueOf(tail), containerId), 15
+                docker.cmd("logs", "--tail", String.valueOf(tail), containerId), 15
         );
         return out.isEmpty() ? List.of() : List.of(out.split("\\R"));
     }
@@ -340,7 +353,7 @@ public class CliContainerRuntime implements ContainerRuntime
     public ContainerMetricsSnapshot inspectStats(String appSlug, String containerId) throws Exception
     {
         String inspectRaw = captureSingleOutput(
-                List.of("docker", "inspect", "-f", "{{.State.Running}}|{{.RestartCount}}", containerId), 15
+                docker.cmd("inspect", "-f", "{{.State.Running}}|{{.RestartCount}}", containerId), 15
         ).trim();
 
         String[] inspectParts = inspectRaw.split("\\|");
@@ -348,7 +361,7 @@ public class CliContainerRuntime implements ContainerRuntime
         int restarts = inspectParts.length > 1 ? parseIntSafe(inspectParts[1].trim()) : 0;
 
         String statsRaw = captureSingleOutput(
-                List.of("docker", "stats", "--no-stream", "--format", "{{.CPUPerc}}|{{.MemUsage}}", containerId), 15
+                docker.cmd("stats", "--no-stream", "--format", "{{.CPUPerc}}|{{.MemUsage}}", containerId), 15
         ).trim();
 
         double cpuPercent = 0.0;

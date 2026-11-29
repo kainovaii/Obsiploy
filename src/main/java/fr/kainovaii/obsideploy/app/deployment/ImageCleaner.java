@@ -1,9 +1,9 @@
 package fr.kainovaii.obsideploy.app.deployment;
 
-import java.nio.charset.StandardCharsets;
+import fr.kainovaii.obsideploy.app.deployment.docker.Docker;
+
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
 
 /**
  * Removes old image tags of an app after a successful deploy.
@@ -15,12 +15,12 @@ public final class ImageCleaner
 {
     private ImageCleaner() {}
 
-    public static void prune(String repo)
+    public static void prune(Docker docker, String repo)
     {
         try
         {
             int keep = keepCount();
-            String out = run(20, "docker", "images", repo, "--format", "{{.Tag}}");
+            String out = docker.run(20, "images", repo, "--format", "{{.Tag}}");
             if (out == null) return;
 
             List<String> tags = new ArrayList<>();
@@ -32,7 +32,7 @@ public final class ImageCleaner
 
             for (int i = keep; i < tags.size(); i++)
             {
-                run(60, "docker", "rmi", repo + ":" + tags.get(i));
+                docker.run(60, "rmi", repo + ":" + tags.get(i));
             }
         }
         catch (Exception ignored)
@@ -47,18 +47,4 @@ public final class ImageCleaner
         catch (Exception e) { return 3; }
     }
 
-    private static String run(int timeoutSec, String... cmd)
-    {
-        try
-        {
-            Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
-            String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
-            if (!p.waitFor(timeoutSec, TimeUnit.SECONDS)) { p.destroyForcibly(); return null; }
-            return p.exitValue() == 0 ? out : null;
-        }
-        catch (Exception e)
-        {
-            return null;
-        }
-    }
 }

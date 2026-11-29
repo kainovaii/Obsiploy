@@ -1,6 +1,7 @@
 package fr.kainovaii.obsideploy.app.deployment;
 
 import com.obsidian.core.database.DB;
+import fr.kainovaii.obsideploy.app.deployment.docker.Docker;
 import fr.kainovaii.obsideploy.app.deployment.routing.RouteController;
 import fr.kainovaii.obsideploy.app.deployment.runtime.CliContainerRuntime;
 import fr.kainovaii.obsideploy.app.deployment.runtime.ContainerRuntime;
@@ -316,7 +317,7 @@ public class DeploymentEngine
     {
         try
         {
-            Process p = new ProcessBuilder("docker", "image", "inspect", imageTag)
+            Process p = new ProcessBuilder(Docker.local().cmd("image", "inspect", imageTag))
                     .redirectErrorStream(true).start();
             p.getInputStream().readAllBytes();
             return p.waitFor(15, TimeUnit.SECONDS) && p.exitValue() == 0;
@@ -662,7 +663,7 @@ public class DeploymentEngine
                 runtime.stopAndRemove(oldContainerId);
             }
 
-            ImageCleaner.prune(spec.id());
+            ImageCleaner.prune(Docker.local(), spec.id());
         }
         catch (Exception ex)
         {

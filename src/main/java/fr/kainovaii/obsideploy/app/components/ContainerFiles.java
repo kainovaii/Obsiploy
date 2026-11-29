@@ -5,6 +5,7 @@ import com.obsidian.core.livecomponents.annotations.LiveComponentImpl;
 import com.obsidian.core.livecomponents.annotations.Prop;
 import com.obsidian.core.livecomponents.annotations.State;
 import com.obsidian.core.livecomponents.core.LiveComponent;
+import fr.kainovaii.obsideploy.app.deployment.docker.Docker;
 import fr.kainovaii.obsideploy.app.models.App;
 import fr.kainovaii.obsideploy.app.security.AppAccess;
 import fr.kainovaii.obsideploy.app.services.AppService;
@@ -43,9 +44,9 @@ public class ContainerFiles extends LiveComponent
             return "";
         }
         App app = appService.findBySlug(slug);
+        // single choke point: no access → no container → every action and listing is refused
         if (app == null || app.getActiveContainerId() == null || !AppAccess.canAccess(app))
         {
-            // not found, no container, or not the owner: behaves as "no container" for every action
             return "";
         }
         return app.getActiveContainerId().trim();
@@ -195,79 +196,79 @@ public class ContainerFiles extends LiveComponent
     }
 
     public List<Object> getEntries()
+{
+    List<Object> out = new ArrayList<>();
+    String containerId = activeContainerId();
+    if (containerId.isEmpty())
     {
-        List<Object> out = new ArrayList<>();
-        String containerId = activeContainerId();
-        if (containerId.isEmpty())
+        return out;
+    }
+
+    try
+    {
+        String dir = normalizeContainerPath(currentDir);
+        String listScript =
+                "cd \"$1\" 2>/dev/null || exit 2; " +
+                        "for f in .[!.]* ..[!.]* *; do " +
+                        "  [ -e \"$f\" ] || continue; " +
+                        "  [ \"$f\" = \".\" ] || [ \"$f\" = \"..\" ] && continue; " +
+                        "  if [ -d \"$f\" ]; then " +
+                        "    printf 'D|%s|0\\n' \"$f\"; " +
+                        "  elif [ -f \"$f\" ]; then " +
+                        "    sz=$(wc -c < \"$f\" 2>/dev/null || echo 0); " +
+                        "    printf 'F|%s|%s\\n' \"$f\" \"$sz\"; " +
+                        "  fi; " +
+                        "done";
+
+        ExecResult res = execInContainer(containerId, List.of("sh", "-c", listScript, "sh", dir), null, 10);
+        if (res.exitCode() != 0)
         {
             return out;
         }
 
-        try
+        List<Map<String, Object>> parsed = new ArrayList<>();
+        for (String line : res.output().split("\\R"))
         {
-            String dir = normalizeContainerPath(currentDir);
-            String listScript =
-                    "cd \"$1\" 2>/dev/null || exit 2; " +
-                            "for f in .[!.]* ..[!.]* *; do " +
-                            "  [ -e \"$f\" ] || continue; " +
-                            "  [ \"$f\" = \".\" ] || [ \"$f\" = \"..\" ] && continue; " +
-                            "  if [ -d \"$f\" ]; then " +
-                            "    printf 'D|%s|0\\n' \"$f\"; " +
-                            "  elif [ -f \"$f\" ]; then " +
-                            "    sz=$(wc -c < \"$f\" 2>/dev/null || echo 0); " +
-                            "    printf 'F|%s|%s\\n' \"$f\" \"$sz\"; " +
-                            "  fi; " +
-                            "done";
-
-            ExecResult res = execInContainer(containerId, List.of("sh", "-c", listScript, "sh", dir), null, 10);
-            if (res.exitCode() != 0)
+            if (line.isEmpty())
             {
-                return out;
+                continue;
+            }
+            String[] parts = line.split("\\|", 3);
+            if (parts.length < 3)
+            {
+                continue;
+            }
+            boolean isDir = "D".equals(parts[0]);
+            String name = parts[1];
+            long size = 0L;
+            try
+            {
+                size = Long.parseLong(parts[2].trim());
+            }
+            catch (NumberFormatException ignored)
+            {
             }
 
-            List<Map<String, Object>> parsed = new ArrayList<>();
-            for (String line : res.output().split("\\R"))
-            {
-                if (line.isEmpty())
-                {
-                    continue;
-                }
-                String[] parts = line.split("\\|", 3);
-                if (parts.length < 3)
-                {
-                    continue;
-                }
-                boolean isDir = "D".equals(parts[0]);
-                String name = parts[1];
-                long size = 0L;
-                try
-                {
-                    size = Long.parseLong(parts[2].trim());
-                }
-                catch (NumberFormatException ignored)
-                {
-                }
-
-                Map<String, Object> m = new LinkedHashMap<>();
-                m.put("name", name);
-                m.put("path", joinContainerPath(dir, name));
-                m.put("isDir", isDir);
-                m.put("size", size);
-                parsed.add(m);
-            }
-
-            parsed.sort(Comparator
-                    .comparing((Map<String, Object> m) -> !(Boolean) m.get("isDir"))
-                    .thenComparing(m -> String.valueOf(m.get("name")).toLowerCase()));
-
-            out.addAll(parsed);
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("name", name);
+            m.put("path", joinContainerPath(dir, name));
+            m.put("isDir", isDir);
+            m.put("size", size);
+            parsed.add(m);
         }
-        catch (Exception e)
-        {
-            error = e.getMessage() != null ? e.getMessage() : "Failed to list directory";
-        }
-        return out;
+
+        parsed.sort(Comparator
+                .comparing((Map<String, Object> m) -> !(Boolean) m.get("isDir"))
+                .thenComparing(m -> String.valueOf(m.get("name")).toLowerCase()));
+
+        out.addAll(parsed);
     }
+    catch (Exception e)
+    {
+        error = e.getMessage() != null ? e.getMessage() : "Failed to list directory";
+    }
+    return out;
+}
 
     private String requireContainerId()
     {
@@ -282,9 +283,7 @@ public class ContainerFiles extends LiveComponent
     private ExecResult execInContainer(String containerId, List<String> containerCmd, byte[] stdinBytes, int timeoutSeconds)
             throws Exception
     {
-        List<String> fullCmd = new ArrayList<>();
-        fullCmd.add("docker");
-        fullCmd.add("exec");
+        List<String> fullCmd = Docker.local().cmd("exec");
         if (stdinBytes != null)
         {
             fullCmd.add("-i");
