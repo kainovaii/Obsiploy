@@ -1,0 +1,103 @@
+{% extends "view/layout/front.html" %}
+{% block title %}Admin — Nodes — Obsidian{% endblock %}
+
+{% block content %}
+<div class="flex flex-col lg:flex-row gap-6">
+    <aside class="lg:w-72 lg:shrink-0 space-y-4">
+        <section class="bg-zinc-950 border border-zinc-900 p-5">
+            <div class="flex items-center gap-2">
+                <span class="{% if healthy %}text-emerald-400{% else %}text-red-500{% endif %} text-xs">●</span>
+                <h1 class="text-lg font-bold text-white tracking-tight">Admin Console</h1>
+            </div>
+            <div class="text-xs text-zinc-500 font-mono mt-1">{{ host }}</div>
+            <a href="/apps" class="block mt-4 text-center border border-zinc-800 hover:border-zinc-600 text-zinc-300 hover:text-white text-xs font-bold px-3.5 py-2 transition-colors tracking-wide">← BACK TO APPS</a>
+        </section>
+
+        <nav class="bg-zinc-950 border border-zinc-900 text-xs">
+            <a href="/admin" class="block px-5 py-3 border-b border-zinc-900 text-zinc-400 hover:text-white">Overview</a>
+            <a href="/admin/users" class="block px-5 py-3 border-b border-zinc-900 text-zinc-400 hover:text-white">Users &amp; Roles</a>
+            <a href="/admin/nodes" class="block px-5 py-3 border-b border-zinc-900 text-white bg-black">Nodes</a>
+            <a href="/admin/settings" class="block px-5 py-3 text-zinc-400 hover:text-white">System</a>
+        </nav>
+    </aside>
+
+    <div class="flex-1 min-w-0 space-y-6">
+        <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+            <div>
+                <h2 class="text-2xl font-bold text-white tracking-tight">Nodes</h2>
+                <p class="text-xs text-zinc-600 mt-1">Machines running your apps, driven over SSH (<span class="font-mono">docker -H ssh://…</span>)</p>
+            </div>
+            <a href="/admin/nodes" class="border border-zinc-800 hover:border-zinc-600 text-zinc-400 hover:text-white text-xs px-3.5 py-2 transition-colors">REFRESH</a>
+        </div>
+
+        <!-- Add node -->
+        <form method="POST" action="/admin/nodes" class="bg-zinc-950 border border-zinc-900 p-5">
+            {{ csrf_field() | raw }}
+            <div class="text-xs text-zinc-500 uppercase tracking-widest mb-4">Add node</div>
+            <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <input type="text" name="name" required placeholder="name (eu-1)" autocomplete="off" class="input text-xs px-3 py-2 bg-black text-white border border-zinc-800 focus:border-red-500 outline-none font-mono" />
+                <input type="text" name="ssh_host" required placeholder="ssh://deploy@1.2.3.4" autocomplete="off" class="input text-xs px-3 py-2 bg-black text-white border border-zinc-800 focus:border-red-500 outline-none font-mono" />
+                <input type="text" name="public_host" required placeholder="public host (1.2.3.4)" autocomplete="off" class="input text-xs px-3 py-2 bg-black text-white border border-zinc-800 focus:border-red-500 outline-none font-mono" />
+                <button type="submit" class="bg-red-500 hover:bg-red-600 text-black text-xs font-bold px-4 py-2 transition-colors">+ ADD</button>
+            </div>
+            <p class="text-[11px] text-zinc-600 mt-3">Docker is checked before the node is saved. The SSH key must be installed and the host already known (connect once by hand).</p>
+        </form>
+
+        <!-- Nodes table -->
+        <div class="bg-zinc-950 border border-zinc-900">
+            <div class="hidden sm:grid grid-cols-12 gap-4 px-5 py-3 border-b border-zinc-900 text-[11px] text-zinc-600 uppercase tracking-widest">
+                <div class="col-span-3">Node</div>
+                <div class="col-span-3">Address</div>
+                <div class="col-span-2">Status</div>
+                <div class="col-span-1">Apps</div>
+                <div class="col-span-3 text-right">Actions</div>
+            </div>
+
+            {% for n in nodes %}
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 sm:gap-4 items-center px-5 py-3.5 border-b border-zinc-900 last:border-b-0 hover:bg-black transition-colors text-xs">
+                <div class="sm:col-span-3 min-w-0">
+                    <div class="flex items-center gap-2">
+                        <span class="font-bold text-white font-mono truncate">{{ n.name }}</span>
+                        {% if n.local %}<span class="text-[10px] uppercase tracking-wider border border-zinc-800 text-zinc-500 px-1.5 py-0.5">built-in</span>{% endif %}
+                        {% if not n.enabled %}<span class="text-[10px] uppercase tracking-wider border border-amber-900 text-amber-400 px-1.5 py-0.5">disabled</span>{% endif %}
+                    </div>
+                </div>
+
+                <div class="sm:col-span-3 min-w-0 font-mono">
+                    {% if n.local %}<div class="text-zinc-500">local daemon</div>{% else %}<div class="text-zinc-400 truncate">{{ n.sshHost }}</div>{% endif %}
+                    <div class="text-zinc-600 truncate">{{ n.publicHost }}</div>
+                </div>
+
+                <div class="sm:col-span-2">
+                    {% if n.online %}
+                    <span class="inline-flex items-center gap-1.5 text-[10px] uppercase tracking-wider border px-2 py-0.5 font-mono text-emerald-400 border-emerald-900 bg-emerald-950/20"><span>●</span>online</span>
+                    <div class="text-[11px] text-zinc-600 font-mono mt-1">Docker {{ n.version }} · {{ n.ms }} ms</div>
+                    {% else %}
+                    <span class="inline-flex items-center gap-1.5 text-[10px] uppercase tracking-wider border px-2 py-0.5 font-mono text-red-400 border-red-500/30 bg-red-950/20"><span>●</span>offline</span>
+                    {% endif %}
+                </div>
+
+                <div class="sm:col-span-1 font-mono text-zinc-400">{{ n.apps }}</div>
+
+                <div class="sm:col-span-3 flex items-center sm:justify-end gap-2">
+                    <form method="POST" action="/admin/nodes/{{ n.id }}/test">
+                        {{ csrf_field() | raw }}
+                        <button type="submit" class="border border-zinc-800 hover:border-zinc-600 text-zinc-400 hover:text-white px-2.5 py-1 transition-colors">TEST</button>
+                    </form>
+                    {% if not n.local %}
+                    <form method="POST" action="/admin/nodes/{{ n.id }}/toggle">
+                        {{ csrf_field() | raw }}
+                        <button type="submit" class="border border-zinc-800 hover:border-zinc-600 text-zinc-400 hover:text-white px-2.5 py-1 transition-colors">{% if n.enabled %}DISABLE{% else %}ENABLE{% endif %}</button>
+                    </form>
+                    <form method="POST" action="/admin/nodes/{{ n.id }}/delete" onsubmit="return confirm('Remove node {{ n.name }}?')">
+                        {{ csrf_field() | raw }}
+                        <button type="submit" class="border border-red-500/40 hover:bg-red-500 hover:text-black text-red-400 font-bold px-2.5 py-1 transition-colors">DELETE</button>
+                    </form>
+                    {% endif %}
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+{% endblock %}

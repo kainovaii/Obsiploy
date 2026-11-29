@@ -702,12 +702,77 @@ public class DeploymentEngine
         publish(jobId, status.name(), null);
     }
 
+    // Build output is hundreds of lines: one write transaction per line kept SQLite locked
+    // and made every other request fail with SQLITE_BUSY. Lines are now buffered and written
+    // in one transaction (every second, or every 40 lines). Live logs (SSE) are not delayed.
+    private final ConcurrentHashMap<String, List<String>> logBuffers = new ConcurrentHashMap<>();
+    private final java.util.concurrent.ScheduledExecutorService logFlusher =
+            Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "deployment-log-flusher");
+                t.setDaemon(true);
+                return t;
+            });
+    private volatile boolean logFlusherStarted = false;
+
+    private void startLogFlusher()
+    {
+        if (logFlusherStarted) return;
+        synchronized (logFlusher)
+        {
+            if (logFlusherStarted) return;
+            logFlusherStarted = true;
+            logFlusher.scheduleWithFixedDelay(() -> {
+                try { for (String id : logBuffers.keySet()) flushLogs(id); }
+                catch (Exception ignored) {}
+            }, 1, 1, TimeUnit.SECONDS);
+        }
+    }
+
+    // One flush at a time: drain + write must be atomic as a pair, otherwise two threads
+    // (build thread at 40 lines, flusher every second) could write their batches out of order.
+    // The buffer lock is only held to copy/clear, so the build output is never blocked by the DB.
+    private final Object flushLock = new Object();
+
+    private void flushLogs(String jobId)
+    {
+        List<String> buffer = logBuffers.get(jobId);
+        if (buffer == null) return;
+
+        synchronized (flushLock)
+        {
+            List<String> lines;
+            synchronized (buffer)
+            {
+                if (buffer.isEmpty()) return;
+                lines = new java.util.ArrayList<>(buffer);
+                buffer.clear();
+            }
+            try
+            {
+                DB.withTransaction(() -> {
+                    for (String l : lines) deploymentRepository.appendLog(jobId, l);
+                    return null;
+                });
+            }
+            catch (Exception e)
+            {
+                // put them back at the front: order is preserved, retried on the next round
+                synchronized (buffer) { buffer.addAll(0, lines); }
+            }
+        }
+    }
+
     private void log(String jobId, String line)
     {
-        DB.withTransaction(() -> {
-            deploymentRepository.appendLog(jobId, line);
-            return null;
-        });
+        startLogFlusher();
+        List<String> buffer = logBuffers.computeIfAbsent(jobId, k -> new java.util.ArrayList<>());
+        boolean full;
+        synchronized (buffer)
+        {
+            buffer.add(line);
+            full = buffer.size() >= 40;
+        }
+        if (full) flushLogs(jobId);
         publish(jobId, null, line);
     }
 

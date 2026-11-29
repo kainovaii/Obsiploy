@@ -393,6 +393,7 @@ public class CliContainerRuntime implements ContainerRuntime
 
         Process process = pb.start();
         AtomicBoolean timedOut = new AtomicBoolean(false);
+        java.util.List<String> tail = new java.util.ArrayList<>();
 
         Thread watchdog = new Thread(() -> {
             try
@@ -415,6 +416,8 @@ public class CliContainerRuntime implements ContainerRuntime
             String line;
             while ((line = reader.readLine()) != null)
             {
+                tail.add(line);
+                if (tail.size() > 8) tail.remove(0);
                 if (logLine != null)
                 {
                     logLine.accept(line);
@@ -433,7 +436,8 @@ public class CliContainerRuntime implements ContainerRuntime
         int exitCode = process.exitValue();
         if (exitCode != 0)
         {
-            throw new IllegalStateException("Command failed (exit " + exitCode + "): " + String.join(" ", command));
+            throw new IllegalStateException("Command failed (exit " + exitCode + "): " + String.join(" ", command)
+                    + (tail.isEmpty() ? "" : "\n" + String.join("\n", tail)));
         }
     }
 
