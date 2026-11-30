@@ -9,6 +9,9 @@
         </div>
     </aside>
     <div class="flex-1 min-w-0">
+        <div live:lazy="AppDomain" live:props='{"slug": "{{ slug }}"}'>
+            <div class="animate-pulse h-24 bg-zinc-900 mb-6"></div>
+        </div>
         <div live:lazy="AppEnv" live:props='{"slug": "{{ slug }}"}'>
             <div class="animate-pulse h-24 bg-zinc-900"></div>
         </div>

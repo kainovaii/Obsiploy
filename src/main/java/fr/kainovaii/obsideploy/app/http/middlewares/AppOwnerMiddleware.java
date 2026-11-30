@@ -4,6 +4,7 @@ import com.obsidian.core.database.DB;
 import com.obsidian.core.http.middleware.Middleware;   // adjust import if needed
 import com.obsidian.core.security.auth.Auth;
 import fr.kainovaii.obsideploy.app.deployment.DeploymentRuntimeHolder;
+import fr.kainovaii.obsideploy.app.deployment.PortMode;
 import fr.kainovaii.obsideploy.app.models.App;
 import fr.kainovaii.obsideploy.app.models.Deployment;
 import fr.kainovaii.obsideploy.app.models.User;
@@ -23,11 +24,13 @@ public class AppOwnerMiddleware implements Middleware
     @Override
     public void handle(Request req, Response res) throws Exception
     {
+        PortMode.rememberHost(req);   // links to apps follow the host the browser uses (when PUBLIC_HOST is unset)
+
         User me = currentUser();
-        if (me == null || "ADMIN".equals(me.getRole())) return;
+        if (me == null || "ADMIN".equals(me.getRole())) return;   // @RequireLogin handles anonymous
 
         App app = resolveApp(req.pathInfo());
-        if (app == null) return;
+        if (app == null) return;                                   // nothing to check / let the controller answer 404
 
         long myId = ((Number) me.getId()).longValue();
         Object owner = app.get("owner_id");

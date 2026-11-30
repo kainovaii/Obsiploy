@@ -5,6 +5,7 @@ import com.obsidian.core.http.controller.BaseController;
 import com.obsidian.core.http.controller.annotations.Controller;
 import com.obsidian.core.http.middleware.annotations.Before;
 import com.obsidian.core.routing.methods.GET;
+import fr.kainovaii.obsideploy.app.deployment.PortMode;
 import fr.kainovaii.obsideploy.app.http.middlewares.AppOwnerMiddleware;
 import com.obsidian.core.security.user.RequireLogin;
 import fr.kainovaii.obsideploy.app.repository.UserRepository;
@@ -29,6 +30,7 @@ public class DashboardController extends BaseController
 
     @GET(value = "/apps", name = "dashboard.apps")
     private Object appsIndex(Request req, Response res) {
+        PortMode.rememberHost(req);
         return render("home.html", Map.of());
     }
 

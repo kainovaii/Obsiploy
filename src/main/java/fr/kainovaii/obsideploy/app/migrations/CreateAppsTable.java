@@ -21,6 +21,8 @@ public class CreateAppsTable extends Migration
             table.bigInteger("owner_id");
             table.string("webhook_secret");
             table.bigInteger("node_id");
+            table.string("custom_domain");
+            table.bigInteger("npm_host_id");
             table.timestamps();
         });
     }

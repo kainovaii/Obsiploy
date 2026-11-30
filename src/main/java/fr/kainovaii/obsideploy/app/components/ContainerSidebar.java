@@ -206,8 +206,7 @@ public class ContainerSidebar extends LiveComponent
 
     public String getPublicUrl()
     {
-        String port = getPublicPort();
-        return port.isEmpty() ? "" : PortMode.baseUrl() + ":" + port;
+        return PortMode.linkFor(loadApp(), getPublicPort());
     }
 
     public List<Map<String, String>> getMetrics()
