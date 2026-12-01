@@ -93,7 +93,8 @@
                     <div class="min-w-0">
                         <div class="flex items-center gap-2">
                             <span class="{% if app.running %}text-emerald-400{% elseif app.hasContainer %}text-amber-400{% else %}text-zinc-700{% endif %} text-xs">●</span>
-                            <span class="text-sm font-bold text-white truncate">{{ app.name }}</span>
+                            <span class="text-sm font-bold text-white truncate">{{ app.name }} </span>
+                            {% if app.domain %}<span class="px-2 py-0.5 text-[11px] border border-zinc-800 text-red-400">{{ app.domain }}</span>{% endif %}
                         </div>
                         <div class="text-xs text-zinc-500 font-mono mt-1 truncate">{{ app.slug }}</div>
                     </div>
@@ -110,15 +111,23 @@
                     <span class="px-2 py-0.5 border border-amber-900 text-amber-400 bg-amber-950/20">Stopped</span>
                     {% endif %}
                     <span class="px-2 py-0.5 border border-zinc-800 text-zinc-400">{{ app.container }}</span>
-                    {% if app.publicPort %}<span class="px-2 py-0.5 border border-zinc-800 text-zinc-300">:{{ app.publicPort }}</span>{% endif %}
+                    {% if app.domain is empty and app.publicPort is not empty %}
+                    <span class="px-2 py-0.5 border border-zinc-800 text-zinc-300">:{{ app.publicPort }}</span>
                     {% endif %}
-                    {% if app.domain %}<span class="px-2 py-0.5 border border-zinc-800 text-red-400">{{ app.domain }}</span>{% endif %}
+                    {% endif %}
+                    {% if app.lastBad or app.lastBusy %}
+                    <span class="inline-flex items-center gap-1 px-2 py-0.5 border uppercase tracking-wider text-[10px]
+                    {% if app.lastBad %}text-red-400 border-red-500/30 bg-red-950/20
+                    {% elseif app.lastBusy %}text-amber-400 border-amber-900 bg-amber-950/20{% endif %}">last: {{ app.lastStatus }}</span>
+                    {% endif %}
+                    <!--
                     {% if app.lastStatus %}
                     <span class="inline-flex items-center gap-1 px-2 py-0.5 border uppercase tracking-wider text-[10px]
                         {% if app.lastBad %}text-red-400 border-red-500/30 bg-red-950/20
                         {% elseif app.lastBusy %}text-amber-400 border-amber-900 bg-amber-950/20
                         {% else %}text-zinc-500 border-zinc-800{% endif %}">last: {{ app.lastStatus }}</span>
                     {% endif %}
+                    -->
                 </div>
             </a>
 
