@@ -16,7 +16,7 @@ import java.util.regex.Pattern;
 
 /**
  * Custom domain of one app (ADMIN only: a domain routes public traffic).
- * With NPM_* configured, the proxy host is created/updated/deleted in Nginx Proxy Manager;
+ * With NPM_* configured, the proxy host and SSL certificate are created/updated/deleted in Nginx Proxy Manager;
  * otherwise only the domain is stored (the proxy host is created by hand in NPM).
  */
 @LiveComponentImpl
@@ -84,17 +84,28 @@ public class AppDomain extends LiveComponent
         if (taken) { fail("This domain is already used by another app"); return; }
 
         Long hostId = hostIdOf(a);
+        long certId = 0L;
+        boolean sslEnabled = false;
         try
         {
             // HTTP calls stay outside any DB transaction (SQLite is locked meanwhile otherwise)
             if (NpmClient.configured())
             {
-                if (hostId == null || !NpmClient.updateProxyHost(hostId, d, portOf(a)))
-                    hostId = NpmClient.createProxyHost(d, portOf(a));
+                certId = NpmClient.requestLetsEncryptCertificate(d, null);
+                sslEnabled = true;
+
+                if (hostId == null || !NpmClient.updateProxyHost(hostId, d, portOf(a), certId, sslEnabled))
+                {
+                    hostId = NpmClient.createProxyHost(d, portOf(a), certId, sslEnabled);
+                }
             }
         }
         catch (Exception e)
         {
+            if (certId > 0L)
+            {
+                try { NpmClient.deleteCertificate(certId); } catch (Exception ignored) {}
+            }
             e.printStackTrace();
             fail("Nginx Proxy Manager: " + describe(e));
             return;
@@ -110,7 +121,7 @@ public class AppDomain extends LiveComponent
         domain = "";
         error = "";
         notice = NpmClient.configured()
-                ? "Domain saved, proxy host ready in Nginx Proxy Manager (add SSL there if needed)."
+                ? "Domain saved, proxy host and SSL certificate configured in Nginx Proxy Manager."
                 : "Domain saved. Create the proxy host in NPM: " + d + " -> this machine:" + portOf(a);
     }
 
