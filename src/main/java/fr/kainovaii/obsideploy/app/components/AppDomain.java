@@ -16,7 +16,8 @@ import java.util.regex.Pattern;
 
 /**
  * Custom domain of one app (ADMIN only: a domain routes public traffic).
- * With NPM_* configured, the proxy host and SSL certificate are created/updated/deleted in Nginx Proxy Manager;
+ * With NPM_* configured, the proxy host and a Let's Encrypt certificate are
+ * created/updated/deleted in Nginx Proxy Manager;
  * otherwise only the domain is stored (the proxy host is created by hand in NPM).
  */
 @LiveComponentImpl
@@ -76,36 +77,80 @@ public class AppDomain extends LiveComponent
         App a = load();
         if (!allowed(a)) { fail("Not allowed"); return; }
 
-        String d = domain == null ? "" : domain.trim().toLowerCase();
-        if (!DOMAIN.matcher(d).matches()) { fail("Invalid domain (example: app.example.com)"); return; }
+        java.util.Set<String> names = parse(domain);
+        if (names.isEmpty()) { fail("Enter at least one domain (example: example.com www.example.com)"); return; }
+        if (names.size() > 5) { fail("5 domains maximum"); return; }
+        for (String n : names)
+            if (!DOMAIN.matcher(n).matches()) { fail("Invalid domain: " + n); return; }
+        String d = String.join(",", names);
 
         boolean taken = DB.withConnection(() -> appRepository.findAll().stream().anyMatch(o ->
-                !String.valueOf(o.getId()).equals(String.valueOf(a.getId())) && d.equalsIgnoreCase(o.getString("custom_domain"))));
-        if (taken) { fail("This domain is already used by another app"); return; }
+                !String.valueOf(o.getId()).equals(String.valueOf(a.getId()))
+                        && !java.util.Collections.disjoint(names, parse(o.getString("custom_domain")))));
+        if (taken) { fail("One of these domains is already used by another app"); return; }
 
         Long hostId = hostIdOf(a);
-        long certId = 0L;
-        boolean sslEnabled = false;
+        Long certId = null;
+        String oldDomain = a.getString("custom_domain");
+        boolean domainChanged = !names.equals(parse(oldDomain));
+        String sslNote = null;
+
         try
         {
             // HTTP calls stay outside any DB transaction (SQLite is locked meanwhile otherwise)
             if (NpmClient.configured())
             {
-                certId = NpmClient.requestLetsEncryptCertificate(d, null);
-                sslEnabled = true;
-
-                if (hostId == null || !NpmClient.updateProxyHost(hostId, d, portOf(a), certId, sslEnabled))
+                // the certificate attached to the current host is read from NPM (nothing is stored here)
+                if (hostId != null)
                 {
-                    hostId = NpmClient.createProxyHost(d, portOf(a), certId, sslEnabled);
+                    long attached = NpmClient.proxyHostCertificateId(hostId);
+                    certId = attached > 0 ? attached : null;
                 }
+
+                // 1. certificate first (as before): kept when the domain did not change, else requested.
+                //    A failure only means "no SSL": the proxy host is still created in HTTP.
+                boolean reuse = certId != null && !domainChanged;
+                long cert = reuse ? certId : 0L;
+                if (!reuse && NpmClient.sslAvailable())
+                {
+                    try
+                    {
+                        cert = NpmClient.requestLetsEncryptCertificate(d);
+                    }
+                    catch (Exception e)
+                    {
+                        e.printStackTrace();
+                        sslNote = describe(e);
+                    }
+                }
+
+                // 2. the proxy host (create or update), with the certificate when there is one
+                try
+                {
+                    if (hostId == null || !NpmClient.updateProxyHost(hostId, d, portOf(a), cert, cert > 0))
+                    {
+                        hostId = NpmClient.createProxyHost(d, portOf(a), cert, cert > 0);
+                    }
+                }
+                catch (Exception e)
+                {
+                    if (!reuse && cert > 0L)
+                    {
+                        try { NpmClient.deleteCertificate(cert); } catch (Exception ignored) {}
+                    }
+                    throw e;
+                }
+
+                // 3. the previous certificate is not used anymore once the host points to the new one
+                if (certId != null && !reuse)
+                {
+                    try { NpmClient.deleteCertificate(certId); } catch (Exception ignored) {}
+                }
+                certId = cert > 0 ? cert : null;
             }
         }
         catch (Exception e)
         {
-            if (certId > 0L)
-            {
-                try { NpmClient.deleteCertificate(certId); } catch (Exception ignored) {}
-            }
             e.printStackTrace();
             fail("Nginx Proxy Manager: " + describe(e));
             return;
@@ -120,9 +165,14 @@ public class AppDomain extends LiveComponent
         });
         domain = "";
         error = "";
-        notice = NpmClient.configured()
-                ? "Domain saved, proxy host and SSL certificate configured in Nginx Proxy Manager."
-                : "Domain saved. Create the proxy host in NPM: " + d + " -> this machine:" + portOf(a);
+        if (!NpmClient.configured())
+            notice = "Domain saved. Create the proxy host in NPM: " + d.replace(",", ", ") + " -> this machine:" + portOf(a);
+        else if (certId != null)
+            notice = "Domain saved: proxy host and SSL certificate ready in Nginx Proxy Manager.";
+        else if (sslNote != null)
+            notice = "Domain saved in HTTP only. SSL certificate failed: " + sslNote;
+        else
+            notice = "Domain saved, proxy host ready in Nginx Proxy Manager (HTTP only: automatic SSL is disabled, NPM_LETSENCRYPT=false).";
     }
 
     @Action
@@ -132,9 +182,25 @@ public class AppDomain extends LiveComponent
         if (!allowed(a)) { fail("Not allowed"); return; }
 
         Long hostId = hostIdOf(a);
+        Long certId = null;
+        String warning = "";
         try
         {
-            if (hostId != null && NpmClient.configured()) NpmClient.deleteProxyHost(hostId);
+            if (NpmClient.configured())
+            {
+                if (hostId != null)
+                {
+                    long attached = NpmClient.proxyHostCertificateId(hostId);   // read before the host disappears
+                    certId = attached > 0 ? attached : null;
+                    NpmClient.deleteProxyHost(hostId);
+                }
+                // the certificate can only be removed once no host uses it
+                if (certId != null)
+                {
+                    try { NpmClient.deleteCertificate(certId); }
+                    catch (Exception e) { warning = " The SSL certificate could not be deleted in NPM (" + describe(e) + ")."; }
+                }
+            }
         }
         catch (Exception e)
         {
@@ -150,19 +216,29 @@ public class AppDomain extends LiveComponent
             return null;
         });
         error = "";
-        notice = "Domain removed.";
+        notice = "Domain removed." + warning;
     }
 
     public String getCurrentDomain()
     {
         App a = load();
         if (a == null || !AppAccess.canAccess(a)) return "";
-        String d = a.getString("custom_domain");
-        return d == null ? "" : d;
+        return String.join(", ", parse(a.getString("custom_domain")));
+    }
+
+    /** Splits on spaces, commas, semicolons; lowercase, deduplicated, order kept (first = primary). */
+    static java.util.Set<String> parse(String raw)
+    {
+        java.util.Set<String> out = new java.util.LinkedHashSet<>();
+        if (raw == null) return out;
+        for (String n : raw.toLowerCase().split("[,\\s;]+"))
+            if (!n.isBlank()) out.add(n.trim());
+        return out;
     }
 
     public boolean isAdmin() { return AppAccess.isAdmin(); }
     public boolean isNpm() { return NpmClient.configured(); }
+
     public String getSlug() { return slug; }
     public String getDomain() { return domain; }
     public String getError() { return error; }

@@ -21,10 +21,10 @@
 
     {% if admin %}
     <form live:submit="save" class="flex flex-col sm:flex-row gap-3">
-        <input type="text" live:model="domain" live:debounce="1000" value="{{ domain }}" placeholder="app.example.com" autocomplete="off" class="input flex-1 text-xs px-3 py-2 bg-black text-white border border-zinc-800 focus:border-red-500 outline-none font-mono" />
+        <input type="text" live:model="domain" live:debounce="1000" value="{{ domain }}" placeholder="example.com www.example.com" autocomplete="off" class="input flex-1 text-xs px-3 py-2 bg-black text-white border border-zinc-800 focus:border-red-500 outline-none font-mono" />
         <button type="submit" class="bg-red-500 hover:bg-red-600 text-black text-xs font-bold px-4 py-2 transition-colors">{% if currentDomain %}CHANGE{% else %}SET{% endif %}</button>
     </form>
-    <p class="text-[11px] text-zinc-600 mt-3">{% if npm %}The proxy host is created in Nginx Proxy Manager automatically (HTTP, websockets on). Add SSL in NPM.{% else %}NPM is not configured in Obsiploy: create the proxy host by hand in NPM.{% endif %}</p>
+    <p class="text-[11px] text-zinc-600 mt-3">{% if npm %}The proxy host (websockets on) is created in Nginx Proxy Manager automatically, with a Let's Encrypt certificate. Several domains allowed, separated by spaces (e.g. example.com www.example.com): the first one is used for links, all share one certificate. Each must already point to your NPM.{% else %}NPM is not configured in Obsiploy: create the proxy host by hand in NPM.{% endif %}</p>
     {% else %}
     <p class="text-[11px] text-zinc-600">Only an administrator can change the domain.</p>
     {% endif %}

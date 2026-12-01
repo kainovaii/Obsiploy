@@ -112,6 +112,7 @@
                     <span class="px-2 py-0.5 border border-zinc-800 text-zinc-400">{{ app.container }}</span>
                     {% if app.publicPort %}<span class="px-2 py-0.5 border border-zinc-800 text-zinc-300">:{{ app.publicPort }}</span>{% endif %}
                     {% endif %}
+                    {% if app.domain %}<span class="px-2 py-0.5 border border-zinc-800 text-red-400">{{ app.domain }}</span>{% endif %}
                     {% if app.lastStatus %}
                     <span class="inline-flex items-center gap-1 px-2 py-0.5 border uppercase tracking-wider text-[10px]
                         {% if app.lastBad %}text-red-400 border-red-500/30 bg-red-950/20

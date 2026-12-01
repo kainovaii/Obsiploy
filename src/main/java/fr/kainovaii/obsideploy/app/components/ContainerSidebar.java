@@ -204,6 +204,11 @@ public class ContainerSidebar extends LiveComponent
         return port == null ? "" : port;
     }
 
+    public String getDomain()
+    {
+        return PortMode.primaryDomain(loadApp());
+    }
+
     public String getPublicUrl()
     {
         return PortMode.linkFor(loadApp(), getPublicPort());

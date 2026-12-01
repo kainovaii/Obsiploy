@@ -187,6 +187,7 @@ public class AppsList extends LiveComponent
             m.put("hasContainer", !container.isEmpty());
             m.put("publicPort", publicPort);
             m.put("publicUrl", PortMode.linkFor(app, publicPort));
+            m.put("domain", PortMode.primaryDomain(app));
             m.put("lastStatus", lastStatus);
             m.put("lastJob", last == null || last.getJobId() == null ? "" : last.getJobId());
             m.put("lastBad", lastStatus.equals("FAILED") || lastStatus.equals("BROKEN"));

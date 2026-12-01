@@ -29,6 +29,12 @@
             <div class="text-zinc-600 mb-1">Container</div>
             <div class="text-white font-mono break-all">{% if hasContainer %}{{ containerId }}{% else %}No active container{% endif %}</div>
         </div>
+        {% if domain %}
+        <div>
+            <div class="text-zinc-600 mb-1">Domain</div>
+            <a href="{{ publicUrl }}" target="_blank" class="text-red-400 hover:text-red-300 font-mono break-all">{{ domain }} ↗</a>
+        </div>
+        {% endif %}
         <div>
             <div class="text-zinc-600 mb-1">Internal → Public port</div>
             <div class="text-white font-mono">:{{ appPort }} → {% if publicPort %}<a href="{{ publicUrl }}" target="_blank" class="text-red-400 hover:text-red-300">:{{ publicPort }} ↗</a>{% else %}<span class="text-zinc-600">not published</span>{% endif %}</div>

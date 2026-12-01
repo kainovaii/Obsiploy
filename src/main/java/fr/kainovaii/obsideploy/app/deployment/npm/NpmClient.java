@@ -23,6 +23,7 @@ public final class NpmClient
 
     private static final Pattern TOKEN = Pattern.compile("\"token\"\\s*:\\s*\"([^\"]+)\"");
     private static final Pattern ID = Pattern.compile("\"id\"\\s*:\\s*(\\d+)");
+    private static final Pattern CERT_ID = Pattern.compile("\"certificate_id\"\\s*:\\s*(\\d+)");
     private static final Pattern MESSAGE = Pattern.compile("\"message\"\\s*:\\s*\"([^\"]*)\"");
 
     private NpmClient() {}
@@ -68,6 +69,20 @@ public final class NpmClient
         }
     }
 
+    /** Certificate currently attached to a proxy host (read from NPM), or 0 when none / host missing. */
+    public static long proxyHostCertificateId(long hostId) throws Exception
+    {
+        try
+        {
+            Matcher m = CERT_ID.matcher(call("GET", "/api/nginx/proxy-hosts/" + hostId, null, DEFAULT_TIMEOUT));
+            return m.find() ? Long.parseLong(m.group(1)) : 0L;
+        }
+        catch (NotFound e)
+        {
+            return 0L;
+        }
+    }
+
     /** Deletes a proxy host. An already missing host (404) is fine. */
     public static void deleteProxyHost(long id) throws Exception
     {
@@ -80,19 +95,32 @@ public final class NpmClient
      */
     public static String testHttpChallenge(String domain) throws Exception
     {
-        String payload = "{\"domains\":[\"" + esc(domain) + "\"]}";
+        String payload = "{\"domains\":" + namesJson(domain) + "}";
         return call("POST", "/api/nginx/certificates/test-http", payload, DEFAULT_TIMEOUT);
+    }
+
+    /** Automatic SSL is on whenever NPM is configured. Turn it off with NPM_LETSENCRYPT=false. */
+    public static boolean sslAvailable()
+    {
+        return configured() && !"false".equalsIgnoreCase(env("NPM_LETSENCRYPT"));
     }
 
     /**
      * Requests a new Let's Encrypt certificate via HTTP-01 challenge and returns the created certificate id.
+     * meta stays empty (what worked on this NPM). If NPM_LETSENCRYPT_EMAIL is set, the email is sent
+     * with the terms accepted.
      */
-    public static long requestLetsEncryptCertificate(String domain, String letsEncryptEmail) throws Exception
+    public static long requestLetsEncryptCertificate(String domain) throws Exception
     {
+        String email = env("NPM_LETSENCRYPT_EMAIL");
+        String meta = email.isEmpty()
+                ? "{}"
+                : "{\"letsencrypt_email\":\"" + esc(email) + "\",\"letsencrypt_agree\":true,\"dns_challenge\":false}";
+
         String payload = "{"
-                + "\"domain_names\":[\"" + esc(domain) + "\"],"
+                + "\"domain_names\":" + namesJson(domain) + ","
                 + "\"provider\":\"letsencrypt\","
-                + "\"meta\":{}"
+                + "\"meta\":" + meta
                 + "}";
 
         String body = call("POST", "/api/nginx/certificates", payload, ACME_TIMEOUT);
@@ -110,13 +138,26 @@ public final class NpmClient
 
     // ───────────────────────── internals ─────────────────────────
 
+    /** "a.com, www.a.com" -> ["a.com","www.a.com"] (names are validated by the caller). */
+    private static String namesJson(String domains)
+    {
+        StringBuilder sb = new StringBuilder("[");
+        for (String n : domains.split("[,\\s;]+"))
+        {
+            if (n.isBlank()) continue;
+            if (sb.length() > 1) sb.append(',');
+            sb.append('"').append(esc(n.trim())).append('"');
+        }
+        return sb.append(']').toString();
+    }
+
     private static String hostJson(String domain, int port, long certificateId, boolean ssl)
     {
         boolean useSsl = ssl && certificateId > 0;
         long certId = useSsl ? certificateId : 0L;
 
         // domain is validated by the caller (letters, digits, dots, dashes only)
-        return "{\"domain_names\":[\"" + esc(domain) + "\"],"
+        return "{\"domain_names\":" + namesJson(domain) + ","
                 + "\"forward_scheme\":\"http\","
                 + "\"forward_host\":\"" + esc(env("NPM_FORWARD_HOST")) + "\","
                 + "\"forward_port\":" + port + ","

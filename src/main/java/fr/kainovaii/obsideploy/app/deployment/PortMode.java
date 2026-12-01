@@ -84,14 +84,24 @@ public final class PortMode
     }
 
     /** Link to an app: its custom domain when set, else http://HOST:port. "" when the app has no public port. */
+    /** First (primary) custom domain of the app, or "". */
+    public static String primaryDomain(App app)
+    {
+        String d = app == null ? null : app.getString("custom_domain");
+        if (d == null || d.isBlank()) return "";
+        return d.trim().split("[,\\s;]+")[0];
+    }
+
     public static String linkFor(App app, String port)
     {
         if (port == null || port.isEmpty()) return "";
         String d = app == null ? null : app.getString("custom_domain");
         if (d != null && !d.isBlank())
         {
-            String scheme = envOr("NPM_PUBLIC_SCHEME", "http");
-            return scheme + "://" + d.trim();
+            // https when automatic SSL is on (NPM configured, NPM_LETSENCRYPT not false) or NPM_PUBLIC_SCHEME=https
+            boolean ssl = fr.kainovaii.obsideploy.app.deployment.npm.NpmClient.sslAvailable();
+            String scheme = ssl ? "https" : envOr("NPM_PUBLIC_SCHEME", "http");
+            return scheme + "://" + d.split("[,\\s;]+")[0].trim();
         }
         return baseUrl() + ":" + port;
     }
