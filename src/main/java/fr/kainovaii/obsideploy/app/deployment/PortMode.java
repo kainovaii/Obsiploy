@@ -33,13 +33,25 @@ public final class PortMode
         catch (Exception e) { return def; }
     }
 
-    /** Host port published for this container, or null if unavailable. */
+    /** Host port published for this container on the local daemon, or null if unavailable. */
     public static String hostPort(String containerId, int internalPort)
+    {
+        return hostPort(Docker.local(), containerId, internalPort);
+    }
+
+    /** Same, for the node the app lives on. */
+    public static String hostPort(App app, String containerId, int internalPort)
+    {
+        Docker d = NodeResolver.dockerOrNull(app);
+        return d == null ? null : hostPort(d, containerId, internalPort);
+    }
+
+    public static String hostPort(Docker docker, String containerId, int internalPort)
     {
         if (containerId == null || containerId.isBlank()) return null;
         try
         {
-            Process p = new ProcessBuilder(Docker.local().cmd("port", containerId, internalPort + "/tcp"))
+            Process p = new ProcessBuilder(docker.cmd("port", containerId, internalPort + "/tcp"))
                     .redirectErrorStream(true).start();
             if (!p.waitFor(10, TimeUnit.SECONDS)) { p.destroyForcibly(); return null; }
             String first = new String(p.getInputStream().readAllBytes()).lines().findFirst().orElse("").trim();
@@ -103,7 +115,8 @@ public final class PortMode
             String scheme = ssl ? "https" : envOr("NPM_PUBLIC_SCHEME", "http");
             return scheme + "://" + d.split("[,\\s;]+")[0].trim();
         }
-        return baseUrl() + ":" + port;
+        String nodeHost = NodeResolver.publicHostOf(app);
+        return (nodeHost != null ? "http://" + nodeHost : baseUrl()) + ":" + port;
     }
 
     private static String envOr(String key, String def)

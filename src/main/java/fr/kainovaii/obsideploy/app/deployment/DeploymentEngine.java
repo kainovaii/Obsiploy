@@ -57,6 +57,12 @@ public class DeploymentEngine
         this.events = events != null ? events : DeploymentEvents.noop();
     }
 
+    /** Runtime of the machine the app lives on (the local one unless the app has a node). */
+    private ContainerRuntime rt(App app)
+    {
+        return NodeResolver.runtimeOrDefault(app, runtime);
+    }
+
     public Deployment findByJobId(String jobId)
     {
         return DB.withConnection(() -> deploymentRepository.findByJobId(jobId));
@@ -93,7 +99,7 @@ public class DeploymentEngine
             throw new NoSuchElementException("No active container for app: " + appSlug);
         }
 
-        return runtime.containerLogs(containerId.trim(), tail);
+        return rt(app).containerLogs(containerId.trim(), tail);
     }
 
     public void restartAppContainer(String appSlug) throws Exception
@@ -113,7 +119,7 @@ public class DeploymentEngine
         lock.lock();
         try
         {
-            if (runtime instanceof CliContainerRuntime cli)
+            if (rt(app) instanceof CliContainerRuntime cli)
             {
                 cli.restartContainer(containerId.trim());
             }
@@ -165,6 +171,7 @@ public class DeploymentEngine
                 return appRepository.findBySlug(appSlug);
             });
 
+            final ContainerRuntime runtime = rt(updated);
             String oldContainerId = updated.getActiveContainerId();
             if (!recreateActiveContainer || oldContainerId == null || oldContainerId.isBlank())
             {
@@ -302,7 +309,7 @@ public class DeploymentEngine
 
         String slug = app.getSlug();
         String imageTag = slug + ":" + sourceJobId;
-        if (!imageExists(imageTag))
+        if (!imageExists(app, imageTag))
         {
             throw new IllegalStateException("Image " + imageTag + " is no longer available (cleaned up)");
         }
@@ -313,11 +320,11 @@ public class DeploymentEngine
         return created;
     }
 
-    private boolean imageExists(String imageTag)
+    private boolean imageExists(App app, String imageTag)
     {
         try
         {
-            Process p = new ProcessBuilder(Docker.local().cmd("image", "inspect", imageTag))
+            Process p = new ProcessBuilder(NodeResolver.dockerFor(app).cmd("image", "inspect", imageTag))
                     .redirectErrorStream(true).start();
             p.getInputStream().readAllBytes();
             return p.waitFor(15, TimeUnit.SECONDS) && p.exitValue() == 0;
@@ -358,6 +365,7 @@ public class DeploymentEngine
             return;
         }
 
+        final ContainerRuntime runtime = rt(app);
         Map<String, String> env = DB.withConnection(() -> appEnvRepository.loadAsMap(app.getId()));
         int internalPort = app.getInternalPort();
         String containerName = "paas-" + appSlug + "-" + jobId;
@@ -459,7 +467,8 @@ public class DeploymentEngine
         String containerId = dep.getContainerId();
         if (containerId != null && !containerId.isBlank())
         {
-            runtime.stopAndRemove(containerId.trim());
+            App depApp = DB.withConnection(() -> appRepository.findById(dep.getAppId()));
+            rt(depApp).stopAndRemove(containerId.trim());
 
             DB.withTransaction(() -> {
                 App app = appRepository.findById(dep.getAppId());
@@ -487,7 +496,8 @@ public class DeploymentEngine
         String containerId = dep.getContainerId();
         if (containerId != null && !containerId.isBlank())
         {
-            runtime.stopAndRemove(containerId.trim());
+            App depApp = DB.withConnection(() -> appRepository.findById(dep.getAppId()));
+            rt(depApp).stopAndRemove(containerId.trim());
         }
 
         DB.withTransaction(() -> {
@@ -512,7 +522,8 @@ public class DeploymentEngine
             String activeContainer = app.getActiveContainerId();
             if (activeContainer != null && !activeContainer.isBlank())
             {
-                runtime.stopAndRemove(activeContainer.trim());
+                try { rt(app).stopAndRemove(activeContainer.trim()); }
+                catch (IllegalStateException nodeGone) { /* node removed or disabled: nothing reachable to stop */ }
             }
 
             try
@@ -571,6 +582,10 @@ public class DeploymentEngine
             setStatus(jobId, DeploymentStatus.FAILED, null);
             return;
         }
+
+        final App deployApp = DB.withConnection(() -> appRepository.findBySlug(appSlug));
+        final ContainerRuntime runtime = rt(deployApp);
+        final Docker nodeDocker = NodeResolver.dockerFor(deployApp);
 
         String imageTag = spec.id() + ":" + jobId;
         String containerName = "paas-" + spec.id() + "-" + jobId;
@@ -663,7 +678,7 @@ public class DeploymentEngine
                 runtime.stopAndRemove(oldContainerId);
             }
 
-            ImageCleaner.prune(Docker.local(), spec.id());
+            ImageCleaner.prune(nodeDocker, spec.id());
         }
         catch (Exception ex)
         {

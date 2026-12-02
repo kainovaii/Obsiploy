@@ -10,6 +10,7 @@ import com.obsidian.core.livecomponents.annotations.State;
 import com.obsidian.core.livecomponents.core.LiveComponent;
 import fr.kainovaii.obsideploy.app.deployment.DeploymentRuntimeHolder;
 import fr.kainovaii.obsideploy.app.deployment.docker.Docker;
+import fr.kainovaii.obsideploy.app.deployment.NodeResolver;
 import fr.kainovaii.obsideploy.app.deployment.PortMode;
 import fr.kainovaii.obsideploy.app.deployment.monitor.ContainerMetricsSnapshot;
 import fr.kainovaii.obsideploy.app.models.App;
@@ -64,7 +65,7 @@ public class ContainerSidebar extends LiveComponent
 
         try
         {
-            Process p = new ProcessBuilder(Docker.local().cmd("restart", containerId)).redirectErrorStream(true).start();
+            Process p = new ProcessBuilder(NodeResolver.dockerFor(a).cmd("restart", containerId)).redirectErrorStream(true).start();
             String out;
             try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8)))
             {
@@ -200,8 +201,19 @@ public class ContainerSidebar extends LiveComponent
         {
             return "";
         }
-        String port = PortMode.hostPort(nz(a.getActiveContainerId()), a.getInternalPort());
+        String port = PortMode.hostPort(a, nz(a.getActiveContainerId()), a.getInternalPort());
         return port == null ? "" : port;
+    }
+
+    /** Name of the node the app runs on ("" = local). */
+    public String getNodeName()
+    {
+        try
+        {
+            var n = NodeResolver.nodeOf(loadApp());
+            return n == null ? "" : n.getName();
+        }
+        catch (Exception e) { return ""; }
     }
 
     public String getDomain()

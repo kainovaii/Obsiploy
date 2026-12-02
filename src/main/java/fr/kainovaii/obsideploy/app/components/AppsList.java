@@ -9,11 +9,14 @@ import com.obsidian.core.livecomponents.annotations.State;
 import com.obsidian.core.livecomponents.core.ComponentResponse;
 import com.obsidian.core.livecomponents.core.LiveComponent;
 import fr.kainovaii.obsideploy.app.deployment.DeploymentRuntimeHolder;
+import fr.kainovaii.obsideploy.app.deployment.NodeResolver;
 import fr.kainovaii.obsideploy.app.deployment.PortMode;
 import fr.kainovaii.obsideploy.app.deployment.monitor.ContainerMetricsSnapshot;
 import fr.kainovaii.obsideploy.app.models.App;
 import fr.kainovaii.obsideploy.app.models.Deployment;
+import fr.kainovaii.obsideploy.app.models.Node;
 import fr.kainovaii.obsideploy.app.models.User;
+import fr.kainovaii.obsideploy.app.repository.NodeRepository;
 import fr.kainovaii.obsideploy.app.services.AppService;
 
 import java.util.ArrayList;
@@ -36,6 +39,8 @@ public class AppsList extends LiveComponent
     @State private String contextPath = ".";
     @State private String internalPort = "8080";
     @State private String subdomain = "";
+    /** "" = local node, otherwise the id of the chosen node. */
+    @State private String nodeId = "";
 
     private final AppService appService = new AppService();
 
@@ -44,6 +49,12 @@ public class AppsList extends LiveComponent
     {
         showCreate = !showCreate;
         error = "";
+    }
+
+    @Action
+    public void pickNode(int id)
+    {
+        nodeId = id > 0 ? String.valueOf(id) : "";
     }
 
     @Action
@@ -73,8 +84,21 @@ public class AppsList extends LiveComponent
                 }
             }
 
+            Long chosenNode = null;
+            if (!nodeId.isBlank())
+            {
+                chosenNode = Long.parseLong(nodeId);
+                Long wanted = chosenNode;
+                Node n = DB.withConnection(() -> new NodeRepository().findById(wanted));
+                if (n == null || !n.isEnabled())
+                {
+                    error = "This node is not available";
+                    return;
+                }
+            }
+
             appService.create(slug, name, repoUrl, branch, dockerfilePath, contextPath, parsePort(internalPort), subdomain);
-            if (me != null) setOwner(slug, ((Number) me.getId()).longValue());
+            finishCreate(slug, me == null ? null : ((Number) me.getId()).longValue(), chosenNode);
             resetForm();
             showCreate = false;
             error = "";
@@ -173,7 +197,7 @@ public class AppsList extends LiveComponent
             {
                 try
                 {
-                    String p = PortMode.hostPort(container, app.getInternalPort());
+                    String p = PortMode.hostPort(app, container, app.getInternalPort());
                     publicPort = p == null ? "" : p;
                 }
                 catch (Exception ignored)
@@ -187,6 +211,7 @@ public class AppsList extends LiveComponent
             m.put("hasContainer", !container.isEmpty());
             m.put("publicPort", publicPort);
             m.put("publicUrl", PortMode.linkFor(app, publicPort));
+            m.put("node", nodeName(app));
             m.put("domain", PortMode.primaryDomain(app));
             m.put("lastStatus", lastStatus);
             m.put("lastJob", last == null || last.getJobId() == null ? "" : last.getJobId());
@@ -198,6 +223,28 @@ public class AppsList extends LiveComponent
     }
 
     public boolean isShowCreate() { return showCreate; }
+
+    /** Enabled nodes the user can pick in the creation form (empty = only the local machine). */
+    public List<Map<String, Object>> getNodes()
+    {
+        List<Map<String, Object>> out = new ArrayList<>();
+        try
+        {
+            for (Node n : DB.withConnection(() -> new NodeRepository().findAll()))
+            {
+                if (!n.isEnabled()) continue;
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("id", n.getId());
+                m.put("name", n.getName());
+                m.put("selected", String.valueOf(n.getId()).equals(nodeId));
+                out.add(m);
+            }
+        }
+        catch (Exception ignored) {}
+        return out;
+    }
+
+    public boolean isLocalSelected() { return nodeId.isBlank(); }
     public String getError() { return error; }
     public String getSlug() { return slug; }
     public String getName() { return name; }
@@ -232,16 +279,29 @@ public class AppsList extends LiveComponent
         catch (Exception e) { return null; }
     }
 
-    private void setOwner(String appSlug, long userId)
+    /** Sets the owner and the node of a freshly created app in one write. */
+    private void finishCreate(String appSlug, Long userId, Long node)
     {
+        if (userId == null && node == null) return;
         for (App a : appService.findAll())
         {
             if (appSlug.equals(a.getSlug()))
             {
-                DB.withTransaction(() -> { a.set("owner_id", userId); a.saveIt(); return null; });
+                DB.withTransaction(() -> {
+                    if (userId != null) a.set("owner_id", userId);
+                    if (node != null) a.set("node_id", node);
+                    a.saveIt();
+                    return null;
+                });
                 return;
             }
         }
+    }
+
+    private String nodeName(App app)
+    {
+        try { Node n = NodeResolver.nodeOf(app); return n == null ? "" : n.getName(); }
+        catch (Exception e) { return "unavailable"; }
     }
 
     private int parsePort(String raw)
@@ -266,5 +326,6 @@ public class AppsList extends LiveComponent
         contextPath = ".";
         internalPort = "8080";
         subdomain = "";
+        nodeId = "";
     }
 }

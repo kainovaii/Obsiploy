@@ -72,6 +72,18 @@
                 </div>
             </div>
 
+            {% if nodes %}
+            <div>
+                <div class="text-[11px] text-zinc-500 uppercase tracking-widest mb-3">Node <span class="normal-case tracking-normal text-zinc-700">· where the app runs (fixed once created)</span></div>
+                <div class="flex flex-wrap gap-2">
+                    <button type="button" live:click="pickNode(0)" class="{% if localSelected %}bg-white text-black font-bold{% else %}border border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-600{% endif %} text-xs px-3 py-1.5 transition-colors">Local</button>
+                    {% for n in nodes %}
+                    <button type="button" live:click="pickNode({{ n.id }})" class="{% if n.selected %}bg-white text-black font-bold{% else %}border border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-600{% endif %} text-xs px-3 py-1.5 transition-colors">{{ n.name }}</button>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
+
             <div>
                 <div class="text-[11px] text-zinc-500 uppercase tracking-widest mb-3">Routing <span class="normal-case tracking-normal text-zinc-700">· only used in Caddy mode</span></div>
                 <input type="text" live:model="subdomain" live:debounce="1000" value="{{ subdomain }}" placeholder="auto: slug.localhost" class="input w-full sm:w-1/2 text-xs px-3 py-2 bg-black text-white border border-zinc-800 focus:border-red-500 outline-none" />
@@ -102,6 +114,7 @@
                 </div>
 
                 <div class="mt-4 flex flex-wrap items-center gap-2 text-[11px] font-mono">
+                    {% if app.node %}<span class="px-2 py-0.5 border border-zinc-800 text-zinc-500">⌂ {{ app.node }}</span>{% endif %}
                     {% if not app.hasContainer %}
                     <span class="px-2 py-0.5 border border-zinc-800 text-zinc-600">not deployed</span>
                     {% else %}

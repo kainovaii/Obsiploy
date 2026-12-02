@@ -39,6 +39,12 @@
             <div class="text-zinc-600 mb-1">Internal → Public port</div>
             <div class="text-white font-mono">:{{ appPort }} → {% if publicPort %}<a href="{{ publicUrl }}" target="_blank" class="text-red-400 hover:text-red-300">:{{ publicPort }} ↗</a>{% else %}<span class="text-zinc-600">not published</span>{% endif %}</div>
         </div>
+        {% if nodeName %}
+        <div>
+            <div class="text-zinc-600 mb-1">Node</div>
+            <div class="text-white font-mono">{{ nodeName }}</div>
+        </div>
+        {% endif %}
         <div>
             <div class="text-zinc-600 mb-1">Source</div>
             <div class="text-zinc-300 font-mono break-all">{{ appRepo }} #{{ appBranch }}</div>

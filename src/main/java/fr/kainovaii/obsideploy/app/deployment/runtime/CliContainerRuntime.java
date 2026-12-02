@@ -24,6 +24,8 @@ import java.util.function.Consumer;
 public class CliContainerRuntime implements ContainerRuntime
 {
     private final Docker docker;
+    /** Remote nodes only: host used to reach the published port of a container (its IP is not reachable from here). */
+    private final String publicHost;
 
     public CliContainerRuntime()
     {
@@ -32,7 +34,13 @@ public class CliContainerRuntime implements ContainerRuntime
 
     public CliContainerRuntime(Docker docker)
     {
+        this(docker, null);
+    }
+
+    public CliContainerRuntime(Docker docker, String publicHost)
+    {
         this.docker = docker;
+        this.publicHost = publicHost == null || publicHost.isBlank() ? null : publicHost.trim();
     }
 
     @Override
@@ -170,6 +178,13 @@ public class CliContainerRuntime implements ContainerRuntime
             cmd.add("no-new-privileges");
         }
 
+        // LXC/Proxmox hosts: Docker can't read the AppArmor profile list, set CONTAINER_APPARMOR=unconfined
+        if ("unconfined".equalsIgnoreCase(env("CONTAINER_APPARMOR")))
+        {
+            cmd.add("--security-opt");
+            cmd.add("apparmor=unconfined");
+        }
+
         if ("true".equalsIgnoreCase(env("CONTAINER_CAP_DROP_ALL")))
         {
             cmd.add("--cap-drop");
@@ -257,6 +272,17 @@ public class CliContainerRuntime implements ContainerRuntime
                     return false;
                 }
 
+                if (!docker.isLocal())
+                {
+                    // remote node: probe <public host>:<published port> instead of the container IP
+                    String port = publishedPort(containerId, internalPort);
+                    if (port != null && publicHost != null && probeHttp(publicHost, Integer.parseInt(port)))
+                    {
+                        return true;
+                    }
+                    throw new IllegalStateException("not ready");
+                }
+
                 String rawIps = captureSingleOutput(
                         docker.cmd("inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", containerId), 15
                 ).trim();
@@ -288,6 +314,14 @@ public class CliContainerRuntime implements ContainerRuntime
         }
 
         return false;
+    }
+
+    private String publishedPort(String containerId, int internalPort) throws Exception
+    {
+        String out = captureSingleOutput(docker.cmd("port", containerId, internalPort + "/tcp"), 15).trim();
+        String first = out.lines().findFirst().orElse("").trim();
+        int idx = first.lastIndexOf(':');
+        return idx >= 0 && first.substring(idx + 1).matches("\\d+") ? first.substring(idx + 1) : null;
     }
 
     private boolean probeHttp(String ip, int port)

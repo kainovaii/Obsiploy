@@ -5,7 +5,7 @@ import com.obsidian.core.livecomponents.annotations.LiveComponentImpl;
 import com.obsidian.core.livecomponents.annotations.Prop;
 import com.obsidian.core.livecomponents.annotations.State;
 import com.obsidian.core.livecomponents.core.LiveComponent;
-import fr.kainovaii.obsideploy.app.deployment.docker.Docker;
+import fr.kainovaii.obsideploy.app.deployment.NodeResolver;
 import fr.kainovaii.obsideploy.app.models.App;
 import fr.kainovaii.obsideploy.app.security.AppAccess;
 import fr.kainovaii.obsideploy.app.services.AppService;
@@ -283,13 +283,16 @@ public class ContainerFiles extends LiveComponent
     private ExecResult execInContainer(String containerId, List<String> containerCmd, byte[] stdinBytes, int timeoutSeconds)
             throws Exception
     {
-        List<String> fullCmd = Docker.local().cmd("exec");
+        List<String> execArgs = new ArrayList<>();
+        execArgs.add("exec");
         if (stdinBytes != null)
         {
-            fullCmd.add("-i");
+            execArgs.add("-i");
         }
-        fullCmd.add(containerId);
-        fullCmd.addAll(containerCmd);
+        execArgs.add(containerId);
+        execArgs.addAll(containerCmd);
+        // docker of the node the app runs on (the local one by default)
+        List<String> fullCmd = NodeResolver.dockerFor(appService.findBySlug(slug)).cmd(execArgs.toArray(new String[0]));
 
         ProcessBuilder pb = new ProcessBuilder(fullCmd);
         pb.redirectErrorStream(true);
